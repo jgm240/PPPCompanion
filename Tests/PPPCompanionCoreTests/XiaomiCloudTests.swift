@@ -172,6 +172,17 @@ final class XiaomiCloudTests: XCTestCase {
         XCTAssertTrue(devices.contains(where: \.isPhotoPrinter))
     }
 
+    func testFindsThePluginDownloadURLInANestedReply() {
+        let reply: [String: Any] = ["result": ["backup_info": [
+            ["package_name": "com.hannto.basil.android", "type": "MPK", "download_url": "https://cdn/com.hannto.basil.android_1.2.3.zip?x=1"],
+        ]]]
+        let p = XiaomiCloud.findPlugin(reply, model: "hannto.printer.basil")
+        XCTAssertEqual(p?.packageName, "com.hannto.basil.android")
+        XCTAssertEqual(p?.type, "MPK")
+        XCTAssertTrue(p?.downloadURL.hasSuffix(".zip?x=1") == true)
+        XCTAssertNil(XiaomiCloud.findPlugin(["result": ["backup_info": [[String: Any]]()]], model: "x"))
+    }
+
     func testSaysSoWhenEveryRegionFails() async {
         let fake = FakeXiaomi()
         fake.homesPerServer = [:]

@@ -8,6 +8,8 @@ import WebKit
 struct CloudTokenView: View {
     /// Called with the chosen device; the sheet then closes.
     var onPick: (CloudDevice) -> Void
+    /// When true, after sign-in fetch and save the printer's Mi Home plugin instead of listing devices.
+    var fetchPlugin = false
     @Environment(\.dismiss) private var dismiss
     @State private var stage = Stage.login
     @State private var showAll = false
@@ -20,6 +22,7 @@ struct CloudTokenView: View {
         case scan(NSImage)
         case searching
         case devices([CloudDevice])
+        case saved(String)
         case failed(String)
     }
 
@@ -70,9 +73,17 @@ struct CloudTokenView: View {
                 Button("Sign In with a Password Instead") { showLogin() }.buttonStyle(.link)
             }
         case .searching:
-            ProgressView("Signed in. Looking for your printer in every Xiaomi region…")
+            ProgressView(fetchPlugin ? "Signed in. Fetching the printer's Mi Home plugin…" : "Signed in. Looking for your printer in every Xiaomi region…")
         case let .devices(list):
             deviceList(list)
+        case let .saved(path):
+            VStack(spacing: 12) {
+                Image(systemName: "checkmark.circle.fill").font(.largeTitle).foregroundStyle(.green)
+                Text("Saved the Mi Home plugin:").font(.headline)
+                Text(path).font(.system(.callout, design: .monospaced)).textSelection(.enabled).multilineTextAlignment(.center)
+                Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
+                Button("Done") { close() }.keyboardShortcut(.defaultAction)
+            }
         case let .failed(why):
             VStack(spacing: 12) {
                 Image(systemName: "exclamationmark.triangle").font(.largeTitle).foregroundStyle(.orange)
@@ -159,6 +170,17 @@ struct CloudTokenView: View {
             let cloud = XiaomiCloud()
             do {
                 let session = try await signIn(cloud)
+                if fetchPlugin {
+                    SignInLog.write("signed in; fetching plugin")
+                    let info = try await cloud.pluginInfo(session)
+                    SignInLog.write("plugin \(info.packageName) type \(info.type)")
+                    let dest = FileManager.default.homeDirectoryForCurrentUser
+                        .appendingPathComponent("Downloads/\(info.packageName.isEmpty ? "hannto-basil-plugin" : info.packageName).zip")
+                    let n = try await cloud.downloadPlugin(info, to: dest)
+                    SignInLog.write("saved \(n) bytes to \(dest.path)")
+                    stage = .saved(dest.path)
+                    return
+                }
                 SignInLog.write("signed in; reading devices")
                 let devices = try await cloud.devices(session)
                 let printers = devices.filter(\.isPhotoPrinter)

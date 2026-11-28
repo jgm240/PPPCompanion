@@ -382,4 +382,55 @@ public final class XiaomiCloud {
         }
         return out
     }
+
+    // MARK: Mi Home plugin (diagnostics)
+
+    public struct PluginInfo: Sendable {
+        public var packageName: String
+        public var type: String
+        public var downloadURL: String
+    }
+
+    /// Ask Xiaomi for the printer's Mi Home plugin package (the MPK that holds the device logic).
+    /// Follows the recipe documented in fliptheweb/mi-portable-photo-printer PR #6.
+    public func pluginInfo(_ s: CloudSession, model: String = "hannto.printer.basil",
+                           servers: [String] = ["de", "sg", "ru", "us", "i2"]) async throws -> PluginInfo {
+        let data = """
+        {"latest_req":{"region":"DE","app_platform":"Android","plugins":[{"model":"\(model)"}],"api_version":10070,"package_type":""},\
+        "backup_req":{"api_level":101,"plugins":[{"model":"\(model)"}],"app_platform":"phone"}}
+        """
+        var problems = [String]()
+        for server in servers {
+            try Task.checkCancellation()
+            do {
+                let r = try await call(s, server: server, path: "/v2/plugin/fetch_plugin", data: data)
+                if let p = Self.findPlugin(r, model: model) { return p }
+                problems.append("\(server): no plugin in reply")
+            } catch { problems.append("\(server): \(error.localizedDescription)") }
+        }
+        throw CloudError.noDevices(problems)
+    }
+
+    /// Download the plugin MPK (a zip) to `destination`; returns the bytes written.
+    @discardableResult
+    public func downloadPlugin(_ info: PluginInfo, to destination: URL) async throws -> Int {
+        guard let u = URL(string: info.downloadURL) else { throw CloudError.badReply("bad plugin URL") }
+        let (data, resp) = try await http.data(for: URLRequest(url: u))
+        guard resp.statusCode == 200 else { throw CloudError.badReply("plugin download HTTP \(resp.statusCode)") }
+        try data.write(to: destination)
+        return data.count
+    }
+
+    /// Find a plugin entry carrying a download URL anywhere in the (nested) reply.
+    static func findPlugin(_ any: Any, model: String) -> PluginInfo? {
+        if let d = any as? [String: Any] {
+            if let url = d["download_url"] as? String, !url.isEmpty {
+                return PluginInfo(packageName: str(d["package_name"]), type: str(d["type"]), downloadURL: url)
+            }
+            for v in d.values { if let p = findPlugin(v, model: model) { return p } }
+        } else if let arr = any as? [Any] {
+            for v in arr { if let p = findPlugin(v, model: model) { return p } }
+        }
+        return nil
+    }
 }

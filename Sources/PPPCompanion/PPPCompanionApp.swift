@@ -37,6 +37,9 @@ struct PPPCompanionApp: App {
                 Button("Force Print (ignore busy)") { model.print(force: true) }
                     .keyboardShortcut("p", modifiers: [.command, .shift]).disabled(!model.canForcePrint)
             }
+            CommandMenu("Debug") {
+                Button("Download Printer Plugin…") { model.showPluginFetch = true }
+            }
         }
 
         Settings {

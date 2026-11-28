@@ -18,6 +18,9 @@ struct ContentView: View {
         }
         .frame(minWidth: 640, minHeight: 520)
         .onPasteCommand(of: [.fileURL, .png, .tiff]) { _ in model.paste() }
+        .sheet(isPresented: $model.showPluginFetch) {
+            CloudTokenView(onPick: { _ in }, fetchPlugin: true)
+        }
     }
 
     private var paper: some View {

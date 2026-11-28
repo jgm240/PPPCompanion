@@ -23,6 +23,8 @@ final class PrinterModel: ObservableObject {
     @Published private(set) var busy = false
     @Published private(set) var progress: PrintProgress?
     @Published var message = ""
+    /// Debug: present the sign-in sheet to fetch the printer's Mi Home plugin.
+    @Published var showPluginFetch = false
 
     init() {
         address = UserDefaults.standard.string(forKey: "address") ?? ""
