@@ -34,6 +34,8 @@ struct MiPrinterApp: App {
             }
             CommandGroup(replacing: .printItem) {
                 Button("Print Photo") { model.print() }.keyboardShortcut("p").disabled(!model.canPrint)
+                Button("Force Print (ignore busy)") { model.print(force: true) }
+                    .keyboardShortcut("p", modifiers: [.command, .shift]).disabled(!model.canForcePrint)
             }
         }
 

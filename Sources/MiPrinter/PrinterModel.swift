@@ -294,17 +294,24 @@ final class PrinterModel: ObservableObject {
         }
     }
 
-    func print() {
-        guard canPrint, let photo else {
+    private var printTask: Task<Void, Never>?
+
+    /// Can a (normal) print start? Force print only needs a photo and the token.
+    var canForcePrint: Bool { photo != nil && hasToken && hasAddress }
+
+    func print(force: Bool = false) {
+        guard let photo, canForcePrint else {
             if !hasAddress { message = "Choose your printer first (MiPrinter ▸ Settings…)." }
             else if !hasToken { message = "Printing needs the printer's token (MiPrinter ▸ Settings…)." }
             return
         }
+        guard force || !busy else { return }
+        if force { printTask?.cancel() } // drop a stuck attempt and take over
         busy = true
         message = ""
-        progress = PrintProgress("Preparing the photo", 0)
+        progress = PrintProgress(force ? "Force printing…" : "Preparing the photo", 0)
         let (turns, fit, copies) = (turns, fit, copies)
-        Task {
+        printTask = Task {
             defer {
                 busy = false
                 progress = nil
@@ -315,7 +322,7 @@ final class PrinterModel: ObservableObject {
             }
             do {
                 try await withPrinter { c in
-                    try await c.print(jpeg: jpeg, copies: copies) { [weak self] p in
+                    try await c.print(jpeg: jpeg, copies: copies, force: force) { [weak self] p in
                         guard let self else { return }
                         self.progress = PrintProgress(p.text, max(p.fraction, self.progress?.fraction ?? 0))
                     }
@@ -323,6 +330,8 @@ final class PrinterModel: ObservableObject {
                 }
                 message = copies > 1 ? "Printed \(copies) copies." : "Printed."
                 NSApp.requestUserAttention(.informationalRequest)
+            } catch is CancellationError {
+                message = "Print cancelled."
             } catch {
                 message = "Not printed: \(error.localizedDescription)"
             }

@@ -188,13 +188,15 @@ public final class PrinterClient {
         _ = try await call("retime", [])
     }
 
-    /// Print a JPEG that is already 1040 x 1560.
-    public func print(jpeg: [UInt8], copies: Int, progress: (PrintProgress) -> Void) async throws {
+    /// Print a JPEG that is already 1040 x 1560. With `force`, keep retrying through a "busy"
+    /// rejection for much longer (clearing any stuck job each time) instead of giving up.
+    public func print(jpeg: [UInt8], copies: Int, force: Bool = false, progress: (PrintProgress) -> Void) async throws {
         progress(PrintProgress("Asking the printer", 0.02))
         try await sendJSON("clean_data", ["delay_times": 0])
         _ = try await pump(pauseClean)
 
         let params: [String: Any] = ["copies": max(1, copies), "channel": 64, "job_type": 0, "file_size": jpeg.count]
+        let busyLimit = force ? max(printWait, 180) : busyWait
         let started = Date()
         var backoff = 0.5
         var job: Any
@@ -202,8 +204,14 @@ public final class PrinterClient {
             do {
                 job = try await call("print_job", params, wait: 30)
                 break
-            } catch PrinterError.busy where -started.timeIntervalSinceNow < busyWait {
-                progress(PrintProgress("The printer is busy, waiting", 0.03))
+            } catch PrinterError.busy where -started.timeIntervalSinceNow < busyLimit {
+                let secs = Int(-started.timeIntervalSinceNow)
+                progress(PrintProgress(force ? "Printer busy — forcing (\(secs)s)…" : "The printer is busy, waiting", 0.03))
+                if force {
+                    // try to clear a stuck job before the next attempt
+                    _ = try? await sendJSON("clean_data", ["delay_times": 0])
+                    _ = try? await pump(pauseClean)
+                }
                 try await Task.sleep(nanoseconds: UInt64(backoff * 1e9))
                 backoff = min(backoff * 1.5, 3)
             }

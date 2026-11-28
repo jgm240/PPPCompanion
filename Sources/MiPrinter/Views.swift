@@ -100,6 +100,15 @@ struct Sidebar: View {
             .keyboardShortcut("p")
             .disabled(!model.canPrint)
 
+            Button {
+                model.print(force: true)
+            } label: {
+                Label("Force Print", systemImage: "exclamationmark.triangle").frame(maxWidth: .infinity)
+            }
+            .controlSize(.small)
+            .disabled(!model.canForcePrint)
+            .help("Try to print even when the printer reports busy — keeps retrying and clears a stuck job")
+
             if let p = model.progress {
                 VStack(alignment: .leading, spacing: 4) {
                     ProgressView(value: p.fraction)
