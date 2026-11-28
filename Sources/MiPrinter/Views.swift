@@ -173,6 +173,8 @@ struct SetupView: View {
     @State private var name = ""
     @State private var token = ""
     @State private var error = ""
+    @State private var askCloud = false
+    @State private var cloudNote = ""
 
     var body: some View {
         Form {
@@ -198,8 +200,15 @@ struct SetupView: View {
             Section {
                 TextField("Bluetooth address", text: $address, prompt: Text("AA:BB:CC:DD:EE:FF"))
                 SecureField("Token", text: $token, prompt: Text("24 hex characters"))
-                Text("The token is the printer's own key, set by Mi Home. A Xiaomi cloud token extractor or Home Assistant can show it. It is kept in your keychain.")
-                    .font(.callout).foregroundStyle(.secondary)
+                HStack {
+                    Text("The token is the printer's own key, set by Mi Home. It is kept in your keychain.")
+                        .font(.callout).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Get from Xiaomi Account…") { askCloud = true }
+                }
+                if !cloudNote.isEmpty {
+                    Label(cloudNote, systemImage: "checkmark.circle.fill").foregroundStyle(.green).font(.callout)
+                }
             } header: {
                 Text("Connection")
             }
@@ -220,6 +229,14 @@ struct SetupView: View {
             token = model.token
         }
         .onDisappear { search.stop() }
+        .sheet(isPresented: $askCloud) {
+            CloudTokenView { d in
+                token = d.token
+                if (try? parseAddress(d.mac)) != nil { address = d.mac }
+                if !d.name.isEmpty { name = d.name }
+                cloudNote = "Got the token for “\(d.name.isEmpty ? d.model : d.name)”. Press Save."
+            }
+        }
     }
 
     private func rows(_ list: [BluetoothDevice]) -> some View {

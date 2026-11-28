@@ -46,30 +46,43 @@ public func parseToken(_ s: String) throws -> [UInt8] {
     return stride(from: 0, to: chars.count, by: 2).map { UInt8(String(chars[$0...$0 + 1]), radix: 16)! }
 }
 
+/// Plain RC4 (also used, with the first 1024 bytes dropped, by the Xiaomi cloud).
+public struct RC4: Sendable {
+    var s: [UInt8]
+    var i: UInt8 = 0
+    var j: UInt8 = 0
+
+    public init(key: [UInt8], drop: Int = 0) {
+        precondition(!key.isEmpty)
+        s = (0...255).map { UInt8($0) }
+        var j: UInt8 = 0
+        for i in 0..<256 {
+            j = j &+ s[i] &+ key[i % key.count]
+            s.swapAt(i, Int(j))
+        }
+        for _ in 0..<drop { _ = next() }
+    }
+
+    public mutating func next() -> UInt8 {
+        i = i &+ 1
+        j = j &+ s[Int(i)]
+        s.swapAt(Int(i), Int(j))
+        return s[Int(s[Int(i)] &+ s[Int(j)])]
+    }
+
+    public mutating func apply(_ data: [UInt8]) -> [UInt8] {
+        data.map { $0 ^ next() }
+    }
+}
+
 /// RC4 keyed with the token. The printer restarts the stream for every frame, so one precomputed
 /// keystream XORs every body from its start.
 public struct Cipher: Sendable {
     let keystream: [UInt8]
 
     public init(key: [UInt8], length: Int = 1024) {
-        precondition(!key.isEmpty)
-        var s = (0...255).map { UInt8($0) }
-        var j: UInt8 = 0
-        for i in 0..<256 {
-            j = j &+ s[i] &+ key[i % key.count]
-            s.swapAt(i, Int(j))
-        }
-        var i: UInt8 = 0
-        j = 0
-        var ks = [UInt8]()
-        ks.reserveCapacity(length)
-        for _ in 0..<length {
-            i = i &+ 1
-            j = j &+ s[Int(i)]
-            s.swapAt(Int(i), Int(j))
-            ks.append(s[Int(s[Int(i)] &+ s[Int(j)])])
-        }
-        keystream = ks
+        var rc4 = RC4(key: key)
+        keystream = (0..<length).map { _ in rc4.next() }
     }
 
     public func apply(_ data: [UInt8]) -> [UInt8] {

@@ -16,10 +16,11 @@ Bluetooth, without a phone.
 1. Switch the printer on. Open **MiPrinter ▸ Settings…** (⌘,).
 2. Pick the printer from the list (press **Search Nearby** if it is not there), or type its
    Bluetooth address.
-3. Paste the printer's **token**: 24 hex characters that Mi Home gave the printer when you set it
-   up. Every printer has its own. A Xiaomi cloud token extractor (for example
-   [Xiaomi-cloud-tokens-extractor](https://github.com/PiotrMachowski/Xiaomi-cloud-tokens-extractor))
-   or Home Assistant's Xiaomi integration can show it.
+3. Press **Get from Xiaomi Account…** and scan the QR code with the Mi Home app (or your phone's
+   camera), then confirm on your phone. MiPrinter looks through your devices in every Xiaomi
+   region, finds the printer and fills in its token and address. It never sees your Xiaomi
+   password, and keeps nothing from the sign-in except the printer's token.
+   (You can also paste the token yourself: 24 hex characters, the printer's own key from Mi Home.)
 4. **Save**. The token goes into your login keychain; the address into the app's preferences.
 
 The first connection asks for Bluetooth permission. If macOS asks to pair, accept.
@@ -48,8 +49,11 @@ as a 1040 × 1560 baseline JPEG; the RC4 key is the token. `Sources/MiPrinterCor
 protocol, `Sources/MiPrinter` the app and the IOBluetooth link.
 
 The protocol follows the notes in the MIT-licensed
-[mi-portable-photo-printer](https://github.com/fliptheweb/mi-portable-photo-printer) project; this
-is a fresh Swift implementation.
+[mi-portable-photo-printer](https://github.com/fliptheweb/mi-portable-photo-printer) project, and
+the token lookup follows the MIT-licensed
+[Xiaomi-cloud-tokens-extractor](https://github.com/PiotrMachowski/Xiaomi-cloud-tokens-extractor)
+(QR sign-in, then the signed and RC4-encrypted device-list calls). Both are fresh Swift
+implementations. Xiaomi's cloud endpoints are unofficial and may change.
 
 ## Not affiliated
 
