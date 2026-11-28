@@ -90,15 +90,27 @@ struct CloudTokenView: View {
     private func deviceList(_ all: [CloudDevice]) -> some View {
         let printers = all.filter(\.isPhotoPrinter)
         let shown = showAll || printers.isEmpty ? all : printers
+        let blankPrinter = !printers.isEmpty && printers.allSatisfy { $0.token.isEmpty }
         return VStack(alignment: .leading, spacing: 8) {
             Text(printers.isEmpty ? "No photo printer found. Your devices:" : "Choose your printer:").font(.headline)
+            if blankPrinter {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label("Xiaomi returned no token for your printer.", systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                    Text("This almost always means the printer shows **Disconnected** in Mi Home, so the cloud has no live token for it. Switch the printer on, open it in the Mi Home app until it shows connected, then sign in here again.")
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color.orange.opacity(0.1)))
+            }
             List(shown) { d in
                 Button { pick(d) } label: {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(d.name.isEmpty ? d.model : d.name).fontWeight(d.isPhotoPrinter ? .semibold : .regular)
-                            Text("\(d.model) · \(d.mac.isEmpty ? "no MAC" : d.mac) · region \(d.server)")
-                                .font(.caption).foregroundStyle(.secondary)
+                            Text("\(d.model) · \(d.mac.isEmpty ? "no MAC" : d.mac) · \(d.token.isEmpty ? "no token" : "has token") · region \(d.server)")
+                                .font(.caption).foregroundStyle(d.token.isEmpty ? .orange : .secondary)
                         }
                         Spacer()
                         Image(systemName: "chevron.right").foregroundStyle(.tertiary)
@@ -149,12 +161,18 @@ struct CloudTokenView: View {
                 let session = try await signIn(cloud)
                 SignInLog.write("signed in; reading devices")
                 let devices = try await cloud.devices(session)
-                SignInLog.write("found \(devices.count) devices, \(devices.filter(\.isPhotoPrinter).count) photo printers")
                 let printers = devices.filter(\.isPhotoPrinter)
-                if printers.count == 1 {
-                    pick(printers[0])
+                SignInLog.write("found \(devices.count) devices, \(printers.count) photo printers")
+                for p in printers {
+                    // never the token itself, only whether Xiaomi returned one
+                    SignInLog.write("printer \(p.model): token \(p.token.isEmpty ? "EMPTY" : "\(p.token.count) chars"), mac \(p.mac.isEmpty ? "none" : "present")")
+                }
+                if let only = printers.first, printers.count == 1, !only.token.isEmpty {
+                    pick(only)
+                } else if devices.isEmpty {
+                    stage = .failed(CloudError.noDevices([]).localizedDescription)
                 } else {
-                    stage = devices.isEmpty ? .failed(CloudError.noDevices([]).localizedDescription) : .devices(devices)
+                    stage = .devices(devices)
                 }
             } catch is CancellationError {
             } catch {
