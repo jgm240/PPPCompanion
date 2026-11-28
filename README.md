@@ -16,10 +16,12 @@ Bluetooth, without a phone.
 1. Switch the printer on. Open **MiPrinter ▸ Settings…** (⌘,).
 2. Pick the printer from the list (press **Search Nearby** if it is not there), or type its
    Bluetooth address.
-3. Press **Get from Xiaomi Account…** and scan the QR code with the Mi Home app (or your phone's
-   camera), then confirm on your phone. MiPrinter looks through your devices in every Xiaomi
-   region, finds the printer and fills in its token and address. It never sees your Xiaomi
-   password, and keeps nothing from the sign-in except the printer's token.
+3. Press **Get from Xiaomi Account…** and sign in on Xiaomi's own login page, which opens inside
+   the app (email, phone number or Xiaomi ID and password; Xiaomi asks for any verification code
+   itself). Use the account you set the printer up with in Mi Home. MiPrinter then looks through
+   your devices in every Xiaomi region, finds the printer and fills in its token and address.
+   With a phone you can scan a QR code with Mi Home instead. The login page runs in a private
+   browser that keeps nothing, and MiPrinter keeps nothing from the sign-in except the token.
    (You can also paste the token yourself: 24 hex characters, the printer's own key from Mi Home.)
 4. **Save**. The token goes into your login keychain; the address into the app's preferences.
 
@@ -52,7 +54,7 @@ The protocol follows the notes in the MIT-licensed
 [mi-portable-photo-printer](https://github.com/fliptheweb/mi-portable-photo-printer) project, and
 the token lookup follows the MIT-licensed
 [Xiaomi-cloud-tokens-extractor](https://github.com/PiotrMachowski/Xiaomi-cloud-tokens-extractor)
-(QR sign-in, then the signed and RC4-encrypted device-list calls). Both are fresh Swift
+(sign-in, then the signed and RC4-encrypted device-list calls). Both are fresh Swift
 implementations. Xiaomi's cloud endpoints are unofficial and may change.
 
 ## Not affiliated

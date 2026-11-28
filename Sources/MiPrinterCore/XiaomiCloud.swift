@@ -1,6 +1,7 @@
 // Fetches the printer's token from your Xiaomi account, the way the Mi Home app sees it.
 //
-// You sign in by scanning a QR code with the Mi Home app, so this code never sees your password.
+// You sign in on Xiaomi's own login page (shown in a web view) or by scanning a QR code with Mi Home;
+// either way this code never handles your password.
 // It then asks each Xiaomi region for your devices; each device comes with its token and MAC.
 // Follows the MIT-licensed github.com/PiotrMachowski/Xiaomi-cloud-tokens-extractor (Copyright (c)
 // 2020 Piotr Machowski); this is a fresh Swift implementation. The endpoints are unofficial.
@@ -50,6 +51,8 @@ public protocol CloudHTTP: AnyObject {
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse)
     /// A cookie the server has set during this sign-in.
     func cookie(_ name: String) -> String?
+    /// Cookies from somewhere else (the login page) to send from now on.
+    func addCookies(_ cookies: [HTTPCookie])
 }
 
 /// A private, in-memory URL session: nothing is written to disk or shared with other apps.
@@ -70,6 +73,10 @@ public final class URLSessionHTTP: CloudHTTP {
 
     public func cookie(_ name: String) -> String? {
         session.configuration.httpCookieStorage?.cookies?.first { $0.name == name }?.value
+    }
+
+    public func addCookies(_ cookies: [HTTPCookie]) {
+        for c in cookies { session.configuration.httpCookieStorage?.setCookie(c) }
     }
 }
 
@@ -222,7 +229,38 @@ public final class XiaomiCloud {
                 continue
             }
         }
-        let j = reply!
+        return try await session(from: reply!)
+    }
+
+    // MARK: login page
+
+    /// Xiaomi's own sign-in page, to show in a web view. It handles passwords, captchas and
+    /// verification codes itself.
+    public static let loginPage = URL(string: "https://account.xiaomi.com/pass/serviceLogin?sid=xiaomiio&_locale=en_GB")!
+
+    /// True once the login page's cookies show a finished sign-in.
+    public static func signedIn(_ cookies: [HTTPCookie]) -> Bool {
+        cookies.contains { $0.name == "passToken" && $0.domain.hasSuffix("xiaomi.com") && !$0.value.isEmpty }
+    }
+
+    /// Turns the login page's cookies into a session for the device API.
+    public func finishWebLogin(cookies: [HTTPCookie]) async throws -> CloudSession {
+        var jar = cookies.filter { $0.domain.hasSuffix("xiaomi.com") || $0.domain.hasSuffix("mi.com") }
+        if !jar.contains(where: { $0.name == "sdkVersion" }),
+           let c = HTTPCookie(properties: [.domain: ".xiaomi.com", .path: "/", .name: "sdkVersion", .value: "accountsdk-18.8.15"]) {
+            jar.append(c)
+        }
+        http.addCookies(jar)
+        let (d, resp) = try await http.data(for: try request("https://account.xiaomi.com/pass/serviceLogin", query: [("sid", "xiaomiio"), ("_json", "true")]))
+        guard resp.statusCode == 200 else { throw CloudError.badReply("HTTP \(resp.statusCode)") }
+        var j = try loginJSON(d)
+        guard !str(j["ssecurity"]).isEmpty else { throw CloudError.notSignedIn }
+        if str(j["userId"]).isEmpty { j["userId"] = cookies.first { $0.name == "userId" }?.value ?? "" }
+        return try await session(from: j)
+    }
+
+    /// The last step of both sign-ins: follow `location` to get the service token.
+    func session(from j: [String: Any]) async throws -> CloudSession {
         let location = str(j["location"])
         guard !location.isEmpty else { throw CloudError.notSignedIn }
         _ = try await http.data(for: try request(location))

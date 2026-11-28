@@ -12,7 +12,7 @@ let package = Package(
         .executableTarget(
             name: "MiPrinter",
             dependencies: ["MiPrinterCore"],
-            linkerSettings: [.linkedFramework("IOBluetooth")]
+            linkerSettings: [.linkedFramework("IOBluetooth"), .linkedFramework("WebKit")]
         ),
         .testTarget(name: "MiPrinterCoreTests", dependencies: ["MiPrinterCore"]),
     ]

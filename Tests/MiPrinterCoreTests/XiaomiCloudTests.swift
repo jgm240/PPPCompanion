@@ -12,6 +12,7 @@ final class FakeXiaomi: CloudHTTP {
     var homesPerServer = ["de": [["id": 111]], "cn": [[String: Any]]()]
 
     func cookie(_ name: String) -> String? { cookies[name] }
+    func addCookies(_ list: [HTTPCookie]) { for c in list { cookies[c.name] = c.value } }
 
     func query(_ url: URL) -> [String: String] {
         var out = [String: String]()
@@ -37,6 +38,13 @@ final class FakeXiaomi: CloudHTTP {
             polls += 1
             if polls == 1 { throw URLError(.timedOut) }
             return reply(url, 200, #"&&&START&&&{"userId":123456,"ssecurity":"\#(ssecurity)","location":"https://sts.api.io.mi.com/sts?x=1"}"#)
+        case ("account.xiaomi.com", "/pass/serviceLogin"):
+            precondition(q["_json"] == "true")
+            // signed in on the page: the pass token turns into ssecurity and a location
+            if cookies["passToken"] == "pt-1" && cookies["sdkVersion"] != nil {
+                return reply(url, 200, #"&&&START&&&{"code":0,"ssecurity":"\#(ssecurity)","location":"https://sts.api.io.mi.com/sts?x=2"}"#)
+            }
+            return reply(url, 200, #"&&&START&&&{"_sign":"abc","code":70016}"#)
         case ("sts.api.io.mi.com", "/sts"):
             cookies["serviceToken"] = "svc-token"
             return reply(url, 200, "ok")
@@ -122,6 +130,26 @@ final class XiaomiCloudTests: XCTestCase {
         XCTAssertEqual(printer.token, "00112233445566778899aabb")
         XCTAssertEqual(printer.mac, "F0:13:C1:3F:63:94")
         XCTAssertEqual(printer.server, "de")
+    }
+
+    func testSignsInWithTheLoginPagesCookies() async throws {
+        let cookie = { (n: String, v: String) in HTTPCookie(properties: [.domain: ".account.xiaomi.com", .path: "/", .name: n, .value: v])! }
+        XCTAssertFalse(XiaomiCloud.signedIn([cookie("deviceId", "x")]))
+        let page = [cookie("passToken", "pt-1"), cookie("userId", "777"), cookie("deviceId", "x")]
+        XCTAssertTrue(XiaomiCloud.signedIn(page))
+        let fake = FakeXiaomi()
+        let session = try await XiaomiCloud(http: fake).finishWebLogin(cookies: page)
+        XCTAssertEqual(session.userID, "777", "taken from the page's cookie when the reply has none")
+        XCTAssertEqual(session.serviceToken, "svc-token")
+        let devices = try await XiaomiCloud(http: fake).devices(session, servers: ["de"])
+        XCTAssertTrue(devices.contains(where: \.isPhotoPrinter))
+
+        do {
+            _ = try await XiaomiCloud(http: FakeXiaomi()).finishWebLogin(cookies: [cookie("deviceId", "x")])
+            XCTFail("not signed in")
+        } catch {
+            XCTAssertEqual(error as? CloudError, .notSignedIn)
+        }
     }
 
     func testSaysSoWhenEveryRegionFails() async {
