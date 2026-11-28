@@ -7,13 +7,30 @@ import UniformTypeIdentifiers
 
 @MainActor
 final class PrinterModel: ObservableObject {
-    // the photo
+    // what to print
+    enum Maker: String, CaseIterable, Identifiable { case photo, frame, label, qr, card; var id: String { rawValue } }
+    enum FrameStyle: String, CaseIterable, Identifiable { case none, instantFilm, film; var id: String { rawValue } }
+
+    @Published var maker = Maker.photo { didSet { regenerate() } }
     @Published private(set) var photoName = ""
-    @Published private(set) var photo: CGImage?
+    @Published private(set) var photo: CGImage?          // the final image sent to the printer
+    private var basePhoto: CGImage?                       // the loaded photo (for Photo / Frame modes)
     @Published var turns = 0 { didSet { refreshPreview() } }
     @Published var fit = PhotoFit.fill { didSet { refreshPreview() } }
     @Published var copies = 1
     @Published private(set) var preview: CGImage?
+
+    // maker inputs
+    @Published var frame = FrameStyle.none { didSet { regenerate() } }
+    @Published var caption = "" { didSet { if maker == .frame { regenerate() } } }
+    @Published var labelText = "" { didSet { if maker == .label { regenerate() } } }
+    @Published var labelBoxed = true { didSet { if maker == .label { regenerate() } } }
+    @Published var qrText = "" { didSet { if maker == .qr { regenerate() } } }
+    @Published var qrCaption = "" { didSet { if maker == .qr { regenerate() } } }
+    @Published var cardUser = ""
+    @Published var cardDark = false { didSet { if maker == .card { regenerate() } } }
+    @Published private(set) var card: Designs.Card?
+    @Published private(set) var fetching = false
 
     // the printer
     @Published var address: String { didSet { UserDefaults.standard.set(address, forKey: "address") } }
@@ -67,12 +84,99 @@ final class PrinterModel: ObservableObject {
     }
 
     private func setPhoto(_ img: CGImage, name: String) {
-        photo = img
+        basePhoto = img
         photoName = name
-        fit = .fill
-        turns = Layout.autoTurns(for: img)
+        if maker != .frame { maker = .photo }
         if message.hasPrefix("Could not open") || message.hasPrefix("That is not") { message = "" }
+        regenerate()
+    }
+
+    /// Build the final `photo` from the active maker and its inputs.
+    func regenerate() {
+        let made: CGImage?
+        switch maker {
+        case .photo:
+            made = basePhoto
+        case .frame:
+            made = basePhoto.map { base in
+                switch frame {
+                case .none: return base
+                case .instantFilm: return Designs.instantFilm(base, caption: caption)
+                case .film: return Designs.film(base)
+                }
+            }
+        case .label:
+            made = labelText.isEmpty ? nil : Designs.label(labelText, boxed: labelBoxed)
+        case .qr:
+            made = qrText.isEmpty ? nil : Designs.qrSticker(qrText, caption: qrCaption)
+        case .card:
+            made = card.map { Designs.businessCard($0) }
+        }
+        if let made {
+            photo = made
+            fit = (maker == .frame && frame != .none) || maker == .label || maker == .card ? .whole : .fill
+            turns = Layout.autoTurns(for: made)
+        } else {
+            photo = nil
+        }
         refreshPreview()
+    }
+
+    /// Build a business card from a public GitHub profile.
+    func fetchCard() {
+        let user = cardUser.trimmingCharacters(in: .whitespaces)
+        guard !user.isEmpty else { return }
+        fetching = true
+        message = "Fetching @\(user) from GitHub…"
+        let dark = cardDark
+        Task {
+            defer { fetching = false }
+            do {
+                let c = try await GitHub.card(username: user, dark: dark)
+                card = c
+                maker = .card
+                regenerate()
+                message = "Card ready for \(c.name)."
+            } catch {
+                message = error.localizedDescription
+            }
+        }
+    }
+
+    func setCardDark(_ on: Bool) {
+        cardDark = on
+        if var c = card { c.dark = on; card = c; if maker == .card { regenerate() } }
+    }
+
+    /// Capture a screen region (native crosshair) and use it as the photo; optionally print it.
+    func captureScreenshot(thenPrint: Bool = false) {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("ppp-shot-\(UUID().uuidString).png")
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        p.arguments = ["-i", tmp.path] // interactive region selection
+        p.terminationHandler = { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                if let img = Layout.load(tmp) {
+                    self.maker = .photo
+                    self.setPhoto(img, name: "Screenshot")
+                    self.message = ""
+                    if thenPrint { self.print() }
+                } else {
+                    self.message = "Screenshot cancelled."
+                }
+                try? FileManager.default.removeItem(at: tmp)
+            }
+        }
+        do { try p.run() } catch { message = "Could not start screen capture: \(error.localizedDescription)" }
+    }
+
+    /// A short status line for the menu-bar widget.
+    var menuLine: String {
+        guard hasAddress else { return "No printer set up" }
+        guard let s = status else { return connection == .connected ? "Connected" : "Not connected" }
+        let batt = s.battery.map { " · \($0)%" } ?? ""
+        return (s.isPrinting ? s.phaseWords : "Idle") + batt
     }
 
     func chooseFile() {

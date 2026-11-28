@@ -16,6 +16,18 @@ Bluetooth, without a phone.
   every few seconds and keeps the printer from switching itself off. Without Connect, PPPCompanion
   connects just for each check or print.
 
+## Make
+
+Pick what to print with the **Make** selector:
+
+- **Photo** — open, drag-and-drop, paste, or *Screenshot…* (native region capture). Fill or fit, turn, copies.
+- **Frame** — wrap a photo in an **Instant Film** border (with a handwritten caption) or a **Film strip** look (sprocket holes, frame number).
+- **Label** — type text for an adhesive label, optionally boxed.
+- **QR** — turn a link or text into a QR sticker with an optional caption.
+- **Business card** — type a **GitHub username** and PPPCompanion builds a card from the public profile: name, bio, location, avatar, a QR to the profile, and a **Programmer of** list of top repos. Light or dark.
+
+A **menu-bar widget** shows the printer's battery/state and offers **Screenshot → Print** and **Check Printer** without opening the window.
+
 ## Setting up
 
 1. Switch the printer on. Open **PPPCompanion ▸ Settings…** (⌘,).

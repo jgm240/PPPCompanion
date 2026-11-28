@@ -45,5 +45,36 @@ struct PPPCompanionApp: App {
         Settings {
             SetupView().environmentObject(model)
         }
+
+        MenuBarExtra {
+            MenuBarView().environmentObject(model)
+        } label: {
+            // glanceable: printer icon, plus battery % when the printer has reported it
+            if let b = model.status?.battery {
+                Label("\(b)%", systemImage: "printer")
+            } else {
+                Image(systemName: "printer")
+            }
+        }
+    }
+}
+
+struct MenuBarView: View {
+    @EnvironmentObject var model: PrinterModel
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Text(model.printerName.isEmpty ? "PPPCompanion" : model.printerName)
+        Text(model.menuLine)
+        Divider()
+        Button("Open PPPCompanion") {
+            NSApp.activate(ignoringOtherApps: true)
+            openWindow(id: "main")
+        }
+        Button("Screenshot → Print") { model.captureScreenshot(thenPrint: true) }
+            .disabled(!model.isSetUp)
+        Button("Check Printer") { model.check() }.disabled(!model.hasToken)
+        Divider()
+        Button("Quit") { NSApplication.shared.terminate(nil) }
     }
 }

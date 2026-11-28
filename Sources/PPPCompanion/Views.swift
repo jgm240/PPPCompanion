@@ -69,29 +69,17 @@ struct Sidebar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            GroupBox("Photo") {
-                VStack(alignment: .leading, spacing: 10) {
-                    Button("Choose Photo…") { model.chooseFile() }
-                        .keyboardShortcut("o")
-                    Picker("Fit", selection: $model.fit) {
-                        ForEach(PhotoFit.allCases) { Text($0.label).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    HStack {
-                        Text("Turn")
-                        Spacer()
-                        Button { model.turns = (model.turns + 3) % 4 } label: { Image(systemName: "rotate.left") }
-                            .help("Turn left")
-                        Button { model.turns = (model.turns + 1) % 4 } label: { Image(systemName: "rotate.right") }
-                            .help("Turn right")
-                    }
-                    Stepper(value: $model.copies, in: 1...10) {
-                        Text(model.copies == 1 ? "1 copy" : "\(model.copies) copies")
-                    }
-                }
-                .padding(4)
+            Picker("Make", selection: $model.maker) {
+                Text("Photo").tag(PrinterModel.Maker.photo)
+                Text("Frame").tag(PrinterModel.Maker.frame)
+                Text("Label").tag(PrinterModel.Maker.label)
+                Text("QR").tag(PrinterModel.Maker.qr)
+                Text("Card").tag(PrinterModel.Maker.card)
             }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+
+            GroupBox { MakeControls().padding(4) }
 
             Button {
                 model.print()
@@ -127,6 +115,62 @@ struct Sidebar: View {
             PrinterBox()
         }
         .padding(16)
+    }
+}
+
+struct MakeControls: View {
+    @EnvironmentObject var model: PrinterModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            switch model.maker {
+            case .photo:
+                HStack {
+                    Button("Choose Photo…") { model.chooseFile() }.keyboardShortcut("o")
+                    Button("Screenshot…") { model.captureScreenshot() }
+                }
+                fitPicker
+            case .frame:
+                Picker("Style", selection: $model.frame) {
+                    Text("None").tag(PrinterModel.FrameStyle.none)
+                    Text("Instant Film").tag(PrinterModel.FrameStyle.instantFilm)
+                    Text("Film strip").tag(PrinterModel.FrameStyle.film)
+                }.labelsHidden()
+                if model.frame == .instantFilm {
+                    TextField("Caption", text: $model.caption)
+                }
+                Button("Choose Photo…") { model.chooseFile() }
+            case .label:
+                TextField("Label text", text: $model.labelText, axis: .vertical).lineLimit(2...4)
+                Toggle("Rounded box", isOn: $model.labelBoxed)
+            case .qr:
+                TextField("Link or text", text: $model.qrText, axis: .vertical).lineLimit(1...3)
+                TextField("Caption (optional)", text: $model.qrCaption)
+            case .card:
+                HStack {
+                    TextField("GitHub username", text: $model.cardUser).onSubmit { model.fetchCard() }
+                    Button("Fetch") { model.fetchCard() }.disabled(model.cardUser.isEmpty || model.fetching)
+                }
+                Toggle("Dark card", isOn: Binding(get: { model.cardDark }, set: { model.setCardDark($0) }))
+                if model.fetching { ProgressView().controlSize(.small) }
+            }
+
+            Divider()
+            HStack {
+                Text("Turn").foregroundStyle(.secondary)
+                Spacer()
+                Button { model.turns = (model.turns + 3) % 4 } label: { Image(systemName: "rotate.left") }.help("Turn left")
+                Button { model.turns = (model.turns + 1) % 4 } label: { Image(systemName: "rotate.right") }.help("Turn right")
+            }
+            Stepper(value: $model.copies, in: 1...10) { Text(model.copies == 1 ? "1 copy" : "\(model.copies) copies") }
+        }
+    }
+
+    private var fitPicker: some View {
+        Picker("Fit", selection: $model.fit) {
+            ForEach(PhotoFit.allCases) { Text($0.label).tag($0) }
+        }
+        .pickerStyle(.segmented).labelsHidden()
     }
 }
 
