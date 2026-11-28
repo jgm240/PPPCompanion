@@ -182,6 +182,7 @@ final class PrinterModel: ObservableObject {
                 ConnectLog.write("serial port open")
                 if let tok = try? parseToken(token) {
                     let c = PrinterClient(link: l, token: tok)
+                    c.frameLog = { ConnectLog.write($0) }
                     client = c
                     do {
                         let st = try await talk { try await c.status() }
@@ -195,11 +196,11 @@ final class PrinterModel: ObservableObject {
                         message = st.problem ?? "Connected. The link stays open."
                         ConnectLog.write("connected and the token works")
                     } catch PrinterError.noAnswer {
-                        message = "Connected, but the printer does not answer: the token is probably wrong."
+                        message = "Connected, but got no readable reply from the printer."
                         if l.totalReceived > 0 {
-                            ConnectLog.write("no readable answer, but the printer sent \(l.totalReceived) bytes — framing is fine, so the TOKEN is wrong")
+                            ConnectLog.write("no readable reply, but the printer sent \(l.totalReceived) bytes (a framing or decryption mismatch)")
                         } else {
-                            ConnectLog.write("no answer and the printer sent 0 bytes — it is ignoring us (wrong channel, or it refuses an unbound app)")
+                            ConnectLog.write("no reply and the printer sent 0 bytes — it is not answering on this channel")
                         }
                     }
                 } else {

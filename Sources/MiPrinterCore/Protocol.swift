@@ -152,8 +152,10 @@ public func takeFrames(_ buf: inout [UInt8]) -> [Frame] {
     var i = 0
     while i < buf.count {
         guard buf[i] == 0x7E else { i += 1; continue }
-        // a frame starts 7E 64 00; anything else is noise and must not stall us
-        if (i + 1 < buf.count && buf[i + 1] != 0x64) || (i + 2 < buf.count && buf[i + 2] != 0) {
+        // Byte 1 is a version that differs between the app (0x64) and the printer's replies (0x01),
+        // so do not gate on it; byte 2 is always reserved 0. The checksum and tail below are what
+        // actually confirm a frame, so a stray 0x7E in noise is rejected there.
+        if i + 2 < buf.count && buf[i + 2] != 0 {
             i += 1
             continue
         }

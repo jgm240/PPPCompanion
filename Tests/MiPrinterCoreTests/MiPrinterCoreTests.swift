@@ -51,6 +51,18 @@ final class ProtocolTests: XCTestCase {
         XCTAssertTrue(buf.isEmpty)
     }
 
+    func testParsesReplyWithThePrintersVersionByte() {
+        // the real printer replies with version byte 0x01, not the 0x64 we send
+        var b = Frame(channel: 1, interactive: 6, encoding: 3, sn: 0, body: Array("{\"id\":1,\"result\":{}}".utf8)).bytes()
+        b[1] = 0x01
+        b[b.count - 2] = checksum(b[0..<(b.count - 2)]) // recompute over the changed header
+        var buf = b
+        let frames = takeFrames(&buf)
+        XCTAssertEqual(frames.count, 1, "a reply with version 0x01 must still parse")
+        XCTAssertEqual(frames.first?.channel, 1)
+        XCTAssertTrue(buf.isEmpty)
+    }
+
     func testReadsStatusAndInfo() async throws {
         let fake = FakePrinter(token: token)
         let c = quick(PrinterClient(link: fake, token: token))
