@@ -152,6 +152,12 @@ struct PrinterBox: View {
                     HStack {
                         Button("Check") { model.check() }.disabled(model.busy || !model.hasToken || model.connection == .connecting)
                         SettingsLink { Text("Change…") }
+                        Spacer()
+                        Button { NSWorkspace.shared.activateFileViewerSelecting([ConnectLog.url]) } label: {
+                            Image(systemName: "doc.text.magnifyingglass")
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Show the Connect log")
                     }
                 } else {
                     Text("No printer yet").foregroundStyle(.secondary)

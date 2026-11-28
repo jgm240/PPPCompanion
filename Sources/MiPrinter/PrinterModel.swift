@@ -164,35 +164,51 @@ final class PrinterModel: ObservableObject {
     }
 
     private func holdLink() async {
+        ConnectLog.start(address: address, name: printerName, hasToken: hasToken)
         var attempt = 0
         while wantsConnection && !Task.isCancelled {
             connection = .connecting
             message = attempt == 0 ? "Connecting to the printer…" : "Reconnecting to the printer (try \(attempt + 1))…"
+            ConnectLog.write(attempt == 0 ? "connecting" : "reconnecting (try \(attempt + 1))")
+            let opened = Date()
             do {
-                let l = try await BluetoothLink.open(address: address) { [weak self] step in self?.message = step }
+                let l = try await BluetoothLink.open(address: address) { [weak self] step in
+                    self?.message = step
+                    ConnectLog.write(step)
+                }
                 link = l
                 connection = .connected
                 attempt = 0
+                ConnectLog.write("serial port open")
                 if let tok = try? parseToken(token) {
                     let c = PrinterClient(link: l, token: tok)
                     client = c
                     do {
                         let st = try await talk { try await c.status() }
                         status = st
-                        firmware = ((try? await talk { try await c.deviceInfo() }) ?? [:])["fw_ver"] ?? firmware
+                        ConnectLog.write("status reply: battery \(st.battery.map { "\($0)%" } ?? "n/a"), category \(st.category.isEmpty ? "?" : st.category), phase \(st.phase.isEmpty ? "?" : st.phase), error \(st.error.isEmpty ? "none" : st.error)")
+                        if let fw = ((try? await talk { try await c.deviceInfo() }) ?? [:])["fw_ver"] {
+                            firmware = fw
+                            ConnectLog.write("device info: firmware \(fw)")
+                        }
                         try? await talk { try await c.stayAwake() }
                         message = st.problem ?? "Connected. The link stays open."
+                        ConnectLog.write("connected and the token works")
                     } catch PrinterError.noAnswer {
                         message = "Connected, but the printer does not answer: the token is probably wrong."
+                        ConnectLog.write("port open but no answer to status — token likely wrong, or the printer rejects an unbound app")
                     }
                 } else {
                     message = "Connected. The link stays open (add the token in Settings to print)."
+                    ConnectLog.write("no token saved; holding the port only")
                 }
                 try await keepAlive(l)
             } catch is CancellationError {
+                ConnectLog.write("stopped by Disconnect")
                 return
             } catch {
                 closeLink()
+                ConnectLog.write(String(format: "dropped after %.1fs: %@", -opened.timeIntervalSinceNow, error.localizedDescription))
                 guard wantsConnection else { return }
                 connection = .connecting
                 attempt += 1
@@ -206,19 +222,28 @@ final class PrinterModel: ObservableObject {
     /// Returns (by throwing) when the link drops.
     private func keepAlive(_ l: BluetoothLink) async throws {
         var lastAwake = Date()
+        var polls = 0
         while wantsConnection {
             try await Task.sleep(nanoseconds: Self.keepAliveEvery * 1_000_000_000)
-            guard l.isOpen else { throw BluetoothLink.LinkError.closed }
+            guard l.isOpen else {
+                ConnectLog.write("the system reports the link closed")
+                throw BluetoothLink.LinkError.closed
+            }
             guard let c = client, !talking else { continue } // a print keeps the link busy itself
             do {
                 let st = try await talk { try await c.status() }
                 status = st
+                polls += 1
+                if polls <= 3 || st.problem != nil {
+                    ConnectLog.write("keep-alive \(polls): battery \(st.battery.map { "\($0)%" } ?? "n/a"), \(st.category.isEmpty ? "?" : st.category)\(st.problem.map { " — \($0)" } ?? "")")
+                }
                 if let p = st.problem, !busy { message = p }
                 if -lastAwake.timeIntervalSinceNow > Self.stayAwakeEvery {
                     try await talk { try await c.stayAwake() }
                     lastAwake = Date()
                 }
             } catch PrinterError.noAnswer {
+                ConnectLog.write("keep-alive: no answer (the link is still up)")
                 continue // a wrong token gets no answer, but the link is still up
             }
         }
@@ -296,6 +321,34 @@ final class PrinterModel: ObservableObject {
             } catch {
                 message = "Not printed: \(error.localizedDescription)"
             }
+        }
+    }
+}
+
+/// A short, secret-free record of the last Connect attempt, in ~/Library/Logs/MiPrinter/connect.log.
+/// It never holds the token or any key — only steps, the printer's name, the address suffix, and
+/// status values such as the battery level.
+enum ConnectLog {
+    static let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/MiPrinter/connect.log")
+
+    @MainActor static func start(address: String, name: String, hasToken: Bool) {
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? Data().write(to: url)
+        let tail = address.replacingOccurrences(of: ":", with: "").suffix(4)
+        write("MiPrinter \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?") connect")
+        write("printer \(name.isEmpty ? "?" : name) (…\(tail)); token \(hasToken ? "saved" : "none")")
+    }
+
+    static func write(_ line: String) {
+        let stamp = ISO8601DateFormatter().string(from: Date())
+        let text = "\(stamp) \(line)\n"
+        if let h = try? FileHandle(forWritingTo: url) {
+            h.seekToEndOfFile()
+            h.write(Data(text.utf8))
+            try? h.close()
+        } else {
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? Data(text.utf8).write(to: url)
         }
     }
 }
