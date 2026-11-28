@@ -109,6 +109,8 @@ public final class PrinterClient {
     public var replyWait: TimeInterval = 15
     public var printWait: TimeInterval = 180
     public var busyWait: TimeInterval = 30
+    /// Secret-free notes about each received frame, for diagnostics. Never the body content.
+    public var frameLog: ((String) -> Void)?
 
     public init(link: PrinterLink, token: [UInt8]) {
         self.link = link
@@ -133,11 +135,23 @@ public final class PrinterClient {
     /// JSON messages that have arrived (events and stray replies too).
     func pump(_ wait: TimeInterval) async throws -> [[String: Any]] {
         do { buffer += try await link.receive(timeout: wait) } catch { throw PrinterError.link(error.localizedDescription) }
-        return takeFrames(&buffer).compactMap { f in
-            guard f.channel == Frame.json else { return nil }
-            let body = f.enctype != 0 ? cipher.apply(f.body) : f.body
-            return (try? JSONSerialization.jsonObject(with: Data(body))) as? [String: Any]
+        let before = buffer.count
+        let frames = takeFrames(&buffer)
+        if let log = frameLog, frames.isEmpty, before > 0 {
+            log("got \(before) bytes but no valid frame yet (\(buffer.count) buffered) — the reply may be framed differently")
         }
+        var out = [[String: Any]]()
+        for f in frames {
+            let body = f.enctype != 0 ? cipher.apply(f.body) : f.body
+            let obj = f.channel == Frame.json ? (try? JSONSerialization.jsonObject(with: Data(body))) as? [String: Any] : nil
+            if let log = frameLog {
+                let looksJSON = body.first == 0x7B // '{'
+                let idNote = (obj?["id"] as? NSNumber).map { ", id \($0)" } ?? ""
+                log("reply frame: channel \(f.channel), interactive \(f.interactive), enctype \(f.enctype), \(f.body.count) body bytes; decrypts to JSON: \(looksJSON)\(idNote)")
+            }
+            if let obj { out.append(obj) }
+        }
+        return out
     }
 
     func call(_ method: String, _ params: Any, wait: TimeInterval? = nil) async throws -> Any {
