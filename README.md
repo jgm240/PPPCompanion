@@ -10,6 +10,11 @@ Bluetooth, without a phone.
 - Choose 1–10 copies and **Print** (⌘P), with progress ("Sending the photo", "Warming up",
   "Printing").
 - See the printer's battery, what it is doing and its firmware version.
+- **Connect** pairs the printer with your Mac if needed, opens its serial port and holds it open,
+  reconnecting by itself if the printer drops it, until you press Disconnect. It works with just
+  the printer chosen, before you have its token. With the token, MiPrinter also checks the status
+  every few seconds and keeps the printer from switching itself off. Without Connect, MiPrinter
+  connects just for each check or print.
 
 ## Setting up
 

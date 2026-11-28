@@ -148,8 +148,28 @@ final class XiaomiCloudTests: XCTestCase {
             _ = try await XiaomiCloud(http: FakeXiaomi()).finishWebLogin(cookies: [cookie("deviceId", "x")])
             XCTFail("not signed in")
         } catch {
-            XCTAssertEqual(error as? CloudError, .notSignedIn)
+            // the message carries Xiaomi's own reason
+            XCTAssertTrue(error.localizedDescription.contains("code 70016"), error.localizedDescription)
+            XCTAssertTrue(error.localizedDescription.contains("signed out"), error.localizedDescription)
         }
+    }
+
+    func testUsesThePagesOwnReplyAndServiceToken() async throws {
+        let cookie = { (n: String, d: String, v: String) in HTTPCookie(properties: [.domain: d, .path: "/", .name: n, .value: v])! }
+        let fake = FakeXiaomi()
+        let page = [cookie("passToken", ".account.xiaomi.com", "other"), cookie("userId", ".xiaomi.com", "555"),
+                    cookie("serviceToken", ".sts.api.io.mi.com", "svc-token")]
+        let reply = #"&&&START&&&{"code":0,"ssecurity":"\#(fake.ssecurity)","location":"https://sts.api.io.mi.com/sts?x=3"}"#
+        var lines = [String]()
+        let session = try await XiaomiCloud(http: fake).finishWebLogin(cookies: page, captured: ["{\"unrelated\":1}", reply]) { lines.append($0) }
+        XCTAssertEqual(session.userID, "555")
+        XCTAssertEqual(session.serviceToken, "svc-token")
+        XCTAssertFalse(fake.paths.contains { $0.contains("serviceLogin") }, "no second sign-in needed")
+        XCTAssertTrue(lines.contains { $0.contains("page's own reply") })
+        let log = lines.joined(separator: "\n")
+        XCTAssertFalse(log.contains("svc-token") || log.contains("other") || log.contains(fake.ssecurity), "the log never holds secrets")
+        let devices = try await XiaomiCloud(http: fake).devices(session, servers: ["de"])
+        XCTAssertTrue(devices.contains(where: \.isPhotoPrinter))
     }
 
     func testSaysSoWhenEveryRegionFails() async {

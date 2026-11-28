@@ -33,6 +33,7 @@ public enum CloudError: LocalizedError, Equatable {
     case badReply(String)
     case expired
     case notSignedIn
+    case signIn(String)
     case noDevices([String])
 
     public var errorDescription: String? {
@@ -40,6 +41,7 @@ public enum CloudError: LocalizedError, Equatable {
         case let .badReply(what): return "Xiaomi's server sent an unexpected reply (\(what))."
         case .expired: return "The QR code expired. Try again."
         case .notSignedIn: return "Signing in did not finish. Try again."
+        case let .signIn(why): return "Signing in did not finish: \(why)"
         case let .noDevices(problems):
             return problems.isEmpty ? "No devices were found in your Xiaomi account." : "Could not read your devices: \(problems.joined(separator: "; "))"
         }
@@ -235,16 +237,44 @@ public final class XiaomiCloud {
     // MARK: login page
 
     /// Xiaomi's own sign-in page, to show in a web view. It handles passwords, captchas and
-    /// verification codes itself.
+    /// verification codes itself, then hands over to `callbackHost`.
     public static let loginPage = URL(string: "https://account.xiaomi.com/pass/serviceLogin?sid=xiaomiio&_locale=en_GB")!
+    /// Where the login page goes once the sign-in (including any verification) is complete.
+    public static let callbackHost = "sts.api.io.mi.com"
 
-    /// True once the login page's cookies show a finished sign-in.
+    /// True when the login page's cookies hold a sign-in.
     public static func signedIn(_ cookies: [HTTPCookie]) -> Bool {
         cookies.contains { $0.name == "passToken" && $0.domain.hasSuffix("xiaomi.com") && !$0.value.isEmpty }
     }
 
-    /// Turns the login page's cookies into a session for the device API.
-    public func finishWebLogin(cookies: [HTTPCookie]) async throws -> CloudSession {
+    /// Cookie names and domains, never values, for the sign-in log.
+    public static func describe(_ cookies: [HTTPCookie]) -> String {
+        cookies.map { "\($0.name)@\($0.domain)" }.sorted().joined(separator: ", ")
+    }
+
+    /// Turns a finished sign-in on the login page into a session for the device API.
+    ///
+    /// `captured` holds replies the page itself received (texts containing "ssecurity"); a reply
+    /// from the same sign-in pairs with the service token the page was given. Failing that, the
+    /// page's pass token asks for a fresh session key and service token.
+    public func finishWebLogin(cookies: [HTTPCookie], captured: [String] = [], log: (String) -> Void = { _ in }) async throws -> CloudSession {
+        log("page cookies: \(Self.describe(cookies))")
+        let webToken = cookies.first { $0.name == "serviceToken" && !$0.value.isEmpty }?.value
+        let cookieUser = cookies.first { $0.name == "userId" }?.value ?? cookies.first { $0.name == "cUserId" }?.value ?? ""
+
+        // 1. the page's own reply
+        for text in captured {
+            guard var j = try? loginJSON(Data(text.utf8)), !str(j["ssecurity"]).isEmpty else { continue }
+            log("using the page's own reply (keys: \(j.keys.sorted().joined(separator: ", ")))")
+            if str(j["userId"]).isEmpty { j["userId"] = cookieUser }
+            if let webToken {
+                log("the page holds a service token")
+                return CloudSession(userID: str(j["userId"]), ssecurity: str(j["ssecurity"]), serviceToken: webToken)
+            }
+            if let s = try? await session(from: j, log: log) { return s }
+        }
+
+        // 2. ask again with the pass token
         var jar = cookies.filter { $0.domain.hasSuffix("xiaomi.com") || $0.domain.hasSuffix("mi.com") }
         if !jar.contains(where: { $0.name == "sdkVersion" }),
            let c = HTTPCookie(properties: [.domain: ".xiaomi.com", .path: "/", .name: "sdkVersion", .value: "accountsdk-18.8.15"]) {
@@ -252,19 +282,38 @@ public final class XiaomiCloud {
         }
         http.addCookies(jar)
         let (d, resp) = try await http.data(for: try request("https://account.xiaomi.com/pass/serviceLogin", query: [("sid", "xiaomiio"), ("_json", "true")]))
+        log("serviceLogin: HTTP \(resp.statusCode)")
         guard resp.statusCode == 200 else { throw CloudError.badReply("HTTP \(resp.statusCode)") }
         var j = try loginJSON(d)
-        guard !str(j["ssecurity"]).isEmpty else { throw CloudError.notSignedIn }
-        if str(j["userId"]).isEmpty { j["userId"] = cookies.first { $0.name == "userId" }?.value ?? "" }
-        return try await session(from: j)
+        log("serviceLogin reply: code \(str(j["code"])), keys: \(j.keys.sorted().joined(separator: ", "))")
+        guard !str(j["ssecurity"]).isEmpty else { throw CloudError.signIn(Self.explain(j)) }
+        if str(j["userId"]).isEmpty { j["userId"] = cookieUser }
+        return try await session(from: j, log: log)
+    }
+
+    /// Xiaomi's reason, in words, for a sign-in reply without a session key.
+    static func explain(_ j: [String: Any]) -> String {
+        let code = str(j["code"])
+        let desc = str(j["desc"]).isEmpty ? str(j["description"]) : str(j["desc"])
+        var s = "Xiaomi did not hand over a session key"
+        if !code.isEmpty { s += " (code \(code)\(desc.isEmpty ? "" : ": " + desc))" }
+        if !str(j["_sign"]).isEmpty { s += "; it still treats this app as signed out" }
+        if !str(j["notificationUrl"]).isEmpty { s += "; it wants a security check first" }
+        return s + "."
     }
 
     /// The last step of both sign-ins: follow `location` to get the service token.
-    func session(from j: [String: Any]) async throws -> CloudSession {
+    func session(from j: [String: Any], log: (String) -> Void = { _ in }) async throws -> CloudSession {
         let location = str(j["location"])
-        guard !location.isEmpty else { throw CloudError.notSignedIn }
-        _ = try await http.data(for: try request(location))
-        guard let token = http.cookie("serviceToken"), !token.isEmpty else { throw CloudError.notSignedIn }
+        guard !location.isEmpty else {
+            log("no location in the reply")
+            throw CloudError.signIn("Xiaomi's reply had no address to fetch the service token from.")
+        }
+        let (_, resp) = try await http.data(for: try request(location))
+        log("location: HTTP \(resp.statusCode) at \(resp.url?.host ?? "?")")
+        guard let token = http.cookie("serviceToken"), !token.isEmpty else {
+            throw CloudError.signIn("Xiaomi did not give a service token (HTTP \(resp.statusCode)).")
+        }
         return CloudSession(userID: str(j["userId"]), ssecurity: str(j["ssecurity"]), serviceToken: token)
     }
 

@@ -36,6 +36,7 @@ struct CloudTokenView: View {
         }
         .padding(20)
         .frame(width: 560, height: 700)
+        .onAppear { SignInLog.start() }
         .onDisappear { work?.cancel() }
     }
 
@@ -43,7 +44,7 @@ struct CloudTokenView: View {
         switch stage {
         case .login:
             VStack(spacing: 8) {
-                LoginPage(onSignedIn: finishWebLogin)
+                LoginPage(onSignedIn: finishWebLogin, log: SignInLog.write)
                     .id(pageID)
                     .clipShape(RoundedRectangle(cornerRadius: 8))
                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(.separator))
@@ -76,7 +77,12 @@ struct CloudTokenView: View {
             VStack(spacing: 12) {
                 Image(systemName: "exclamationmark.triangle").font(.largeTitle).foregroundStyle(.orange)
                 Text(why).multilineTextAlignment(.center).textSelection(.enabled)
-                Button("Try Again") { showLogin() }
+                HStack {
+                    Button("Try Again") { showLogin() }
+                    Button("Show Sign-In Log") { NSWorkspace.shared.activateFileViewerSelecting([SignInLog.url]) }
+                }
+                Text("The log lists each step and cookie names, never passwords or tokens.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
         }
     }
@@ -110,17 +116,19 @@ struct CloudTokenView: View {
 
     private func showLogin() {
         work?.cancel()
+        SignInLog.start()
         pageID = UUID() // a fresh page and a fresh, empty cookie jar
         stage = .login
     }
 
-    private func finishWebLogin(_ cookies: [HTTPCookie]) {
+    private func finishWebLogin(_ cookies: [HTTPCookie], _ captured: [String]) {
         guard case .login = stage else { return }
         stage = .searching
-        run { cloud in try await cloud.finishWebLogin(cookies: cookies) }
+        run { cloud in try await cloud.finishWebLogin(cookies: cookies, captured: captured, log: SignInLog.write) }
     }
 
     private func startQR() {
+        SignInLog.write("switched to the QR code")
         stage = .startingQR
         run { cloud in
             let login = try await cloud.startQRLogin()
@@ -139,7 +147,9 @@ struct CloudTokenView: View {
             let cloud = XiaomiCloud()
             do {
                 let session = try await signIn(cloud)
+                SignInLog.write("signed in; reading devices")
                 let devices = try await cloud.devices(session)
+                SignInLog.write("found \(devices.count) devices, \(devices.filter(\.isPhotoPrinter).count) photo printers")
                 let printers = devices.filter(\.isPhotoPrinter)
                 if printers.count == 1 {
                     pick(printers[0])
@@ -148,6 +158,7 @@ struct CloudTokenView: View {
                 }
             } catch is CancellationError {
             } catch {
+                SignInLog.write("failed: \(error.localizedDescription)")
                 if !Task.isCancelled { stage = .failed(error.localizedDescription) }
             }
         }
@@ -173,21 +184,44 @@ struct CloudTokenView: View {
     }
 }
 
-/// Xiaomi's sign-in page in a private browser (nothing is kept after the sheet closes). Calls
-/// `onSignedIn` with the page's cookies once Xiaomi has signed you in.
+/// Xiaomi's sign-in page in a private browser (nothing is kept after the sheet closes).
+///
+/// Calls `onSignedIn` with the page's cookies and any sign-in replies it received, once Xiaomi has
+/// finished (it hands over to its device service, including after a verification code).
 struct LoginPage: NSViewRepresentable {
-    var onSignedIn: ([HTTPCookie]) -> Void
+    var onSignedIn: ([HTTPCookie], [String]) -> Void
+    var log: (String) -> Void = { _ in }
 
-    func makeCoordinator() -> Coordinator { Coordinator(onSignedIn) }
+    /// Passes on any reply the page receives that carries a session key.
+    static let hook = """
+    (function () {
+      function pass(t) {
+        try { if (typeof t === "string" && t.indexOf("ssecurity") >= 0) window.webkit.messageHandlers.miprinter.postMessage(t); } catch (e) {}
+      }
+      var f = window.fetch;
+      if (f) window.fetch = function () {
+        return f.apply(this, arguments).then(function (r) { try { r.clone().text().then(pass); } catch (e) {} return r; });
+      };
+      var send = XMLHttpRequest.prototype.send;
+      XMLHttpRequest.prototype.send = function () {
+        this.addEventListener("load", function () { try { pass(this.responseText); } catch (e) {} });
+        return send.apply(this, arguments);
+      };
+    })();
+    """
+
+    func makeCoordinator() -> Coordinator { Coordinator(onSignedIn, log) }
 
     func makeNSView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
+        config.userContentController.addUserScript(WKUserScript(source: Self.hook, injectionTime: .atDocumentStart, forMainFrameOnly: false))
+        config.userContentController.add(context.coordinator, name: "miprinter")
         let web = WKWebView(frame: .zero, configuration: config)
         web.navigationDelegate = context.coordinator
         context.coordinator.web = web
-        config.websiteDataStore.httpCookieStore.add(context.coordinator)
         web.load(URLRequest(url: XiaomiCloud.loginPage))
+        log("opened the login page")
         return web
     }
 
@@ -196,29 +230,100 @@ struct LoginPage: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ web: WKWebView, coordinator: Coordinator) {
-        web.configuration.websiteDataStore.httpCookieStore.remove(coordinator)
+        web.configuration.userContentController.removeScriptMessageHandler(forName: "miprinter")
         web.stopLoading()
     }
 
-    final class Coordinator: NSObject, WKNavigationDelegate, WKHTTPCookieStoreObserver {
-        var onSignedIn: ([HTTPCookie]) -> Void
+    final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
+        var onSignedIn: ([HTTPCookie], [String]) -> Void
+        let log: (String) -> Void
         weak var web: WKWebView?
+        private var captured = [String]()
         private var done = false
 
-        init(_ onSignedIn: @escaping ([HTTPCookie]) -> Void) {
+        init(_ onSignedIn: @escaping ([HTTPCookie], [String]) -> Void, _ log: @escaping (String) -> Void) {
             self.onSignedIn = onSignedIn
+            self.log = log
         }
 
-        private func check() {
+        func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage) {
+            guard let text = message.body as? String, captured.count < 20 else { return }
+            captured.append(text)
+            log("the page received a sign-in reply")
+        }
+
+        /// Host and path only: queries carry one-time tickets.
+        private func place(_ url: URL?) -> String {
+            guard let url else { return "?" }
+            return (url.host ?? "?") + url.path
+        }
+
+        private func finish(_ why: String) {
             guard !done, let store = web?.configuration.websiteDataStore.httpCookieStore else { return }
             store.getAllCookies { [weak self] cookies in
-                guard let self, !self.done, XiaomiCloud.signedIn(cookies) else { return }
+                guard let self, !self.done else { return }
+                guard XiaomiCloud.signedIn(cookies) || self.captured.contains(where: { $0.contains("ssecurity") }) else {
+                    self.log("\(why), but there is no sign-in yet")
+                    return
+                }
                 self.done = true
-                self.onSignedIn(cookies)
+                self.log("sign-in complete (\(why)); \(self.captured.count) replies captured")
+                self.onSignedIn(cookies, self.captured)
             }
         }
 
-        func cookiesDidChange(in cookieStore: WKHTTPCookieStore) { check() }
-        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { check() }
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            if action.targetFrame?.isMainFrame ?? true { log("going to \(place(action.request.url))") }
+            decisionHandler(.allow)
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            let url = webView.url
+            log("loaded \(place(url))")
+            if url?.host == XiaomiCloud.callbackHost {
+                finish("handed over to the device service")
+            } else if let path = url?.path, url?.host?.hasSuffix("xiaomi.com") == true, !path.contains("login"), !path.contains("identity") {
+                // some sign-ins end on an account page instead of handing over
+                finish("left the sign-in pages")
+            }
+        }
+
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            failed(webView, error)
+        }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            failed(webView, error)
+        }
+
+        private func failed(_ webView: WKWebView, _ error: Error) {
+            let url = (error as NSError).userInfo[NSURLErrorFailingURLErrorKey] as? URL ?? webView.url
+            log("could not load \(place(url)): \((error as NSError).code)")
+            if url?.host == XiaomiCloud.callbackHost { finish("handed over to the device service") }
+        }
+    }
+}
+
+/// A short, secret-free record of the last sign-in, in ~/Library/Logs/MiPrinter/signin.log.
+enum SignInLog {
+    static let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/MiPrinter/signin.log")
+
+    static func start() {
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? Data().write(to: url)
+        write("MiPrinter \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?") sign-in")
+    }
+
+    static func write(_ line: String) {
+        let stamp = ISO8601DateFormatter().string(from: Date())
+        let text = "\(stamp) \(line)\n"
+        if let h = try? FileHandle(forWritingTo: url) {
+            h.seekToEndOfFile()
+            h.write(Data(text.utf8))
+            try? h.close()
+        } else {
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? Data(text.utf8).write(to: url)
+        }
     }
 }

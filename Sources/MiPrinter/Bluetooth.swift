@@ -16,13 +16,22 @@ final class BluetoothLink: NSObject, PrinterLink {
         self.device = device
     }
 
-    static func open(address: String, channelID: UInt8 = PrinterSpec.rfcommChannel) async throws -> BluetoothLink {
+    /// Pairs with the printer first if this Mac has not, then opens its serial port.
+    static func open(address: String, channelID: UInt8 = PrinterSpec.rfcommChannel, progress: ((String) -> Void)? = nil) async throws -> BluetoothLink {
         _ = try parseAddress(address)
         guard let device = IOBluetoothDevice(addressString: address) else { throw LinkError.noDevice }
+        if !device.isPaired() {
+            progress?("Pairing with the printer…")
+            try await Pairing.pair(device)
+        }
+        progress?("Opening the printer's serial port…")
         let link = BluetoothLink(device: device)
         try await link.connect(channelID)
         return link
     }
+
+    /// True while the serial port is open.
+    var isOpen: Bool { !closed && channel?.isOpen() == true }
 
     private func connect(_ channelID: UInt8) async throws {
         try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
@@ -70,6 +79,7 @@ final class BluetoothLink: NSObject, PrinterLink {
 
     enum LinkError: LocalizedError {
         case noDevice, closed
+        case pairing(IOReturn)
         case unreachable(IOReturn)
         case writeFailed(IOReturn)
 
@@ -77,6 +87,7 @@ final class BluetoothLink: NSObject, PrinterLink {
             switch self {
             case .noDevice: return "That is not a Bluetooth address this Mac can use."
             case .closed: return "The printer closed the connection."
+            case let .pairing(r): return "Could not pair with the printer (error \(r)). Is it on and nearby?"
             case .unreachable: return "Could not reach the printer. Is it on, nearby and paired with this Mac?"
             case let .writeFailed(r): return "Could not send to the printer (error \(r))."
             }
@@ -112,6 +123,50 @@ extension BluetoothLink: IOBluetoothRFCOMMChannelDelegate {
                 cont.resume(throwing: LinkError.closed)
             }
         }
+    }
+}
+
+/// Pairs this Mac with a device (macOS shows its own prompt if one is needed).
+@MainActor
+final class Pairing: NSObject, IOBluetoothDevicePairDelegate {
+    private var done: CheckedContinuation<Void, Error>?
+    private var pair: IOBluetoothDevicePair?
+    private static var running = Set<Pairing>()
+
+    static func pair(_ device: IOBluetoothDevice) async throws {
+        let p = Pairing()
+        running.insert(p)
+        defer { running.remove(p) }
+        try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
+            p.done = cont
+            guard let pair = IOBluetoothDevicePair(device: device) else {
+                p.done = nil
+                cont.resume(throwing: BluetoothLink.LinkError.noDevice)
+                return
+            }
+            p.pair = pair
+            pair.delegate = p
+            let r = pair.start()
+            if r != kIOReturnSuccess {
+                p.done = nil
+                cont.resume(throwing: BluetoothLink.LinkError.pairing(r))
+            }
+        }
+    }
+
+    private func finish(_ error: IOReturn) {
+        guard let cont = done else { return }
+        done = nil
+        if error == kIOReturnSuccess { cont.resume() } else { cont.resume(throwing: BluetoothLink.LinkError.pairing(error)) }
+    }
+
+    nonisolated func devicePairingFinished(_ sender: Any!, error: IOReturn) {
+        MainActor.assumeIsolated { finish(error) }
+    }
+
+    /// Simple-pairing confirmations: this printer has no screen, so accept.
+    nonisolated func devicePairingUserConfirmationRequest(_ sender: Any!, numericValue: BluetoothNumericValue) {
+        MainActor.assumeIsolated { pair?.replyUserConfirmation(true) }
     }
 }
 

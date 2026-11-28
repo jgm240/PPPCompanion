@@ -31,9 +31,11 @@ final class PrinterModel: ObservableObject {
 
     var token: String { Keychain.token(for: address) }
 
-    var isSetUp: Bool {
-        (try? parseAddress(address)) != nil && (try? parseToken(token)) != nil
-    }
+    /// A printer is chosen (enough to connect and hold the link open).
+    var hasAddress: Bool { (try? parseAddress(address)) != nil }
+    /// Its token is saved (needed to talk to it: status, battery, printing).
+    var hasToken: Bool { (try? parseToken(token)) != nil }
+    var isSetUp: Bool { hasAddress && hasToken }
 
     var canPrint: Bool { photo != nil && !busy && isSetUp }
 
@@ -95,18 +97,20 @@ final class PrinterModel: ObservableObject {
 
     // MARK: printer
 
+    /// Saves the chosen printer. The token may be left empty: MiPrinter can still connect.
     func saveSetup(address newAddress: String, name: String, token newToken: String) throws {
         let a = newAddress.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "-", with: ":").uppercased()
         let t = newToken.filter { !$0.isWhitespace }.lowercased()
         _ = try parseAddress(a)
-        _ = try parseToken(t)
+        if !t.isEmpty { _ = try parseToken(t) }
         guard Keychain.setToken(t, for: a) else { throw SetupError.keychain }
+        if a != address { disconnect() }
         address = a
         printerName = name
         status = nil
         firmware = ""
         objectWillChange.send()
-        check()
+        message = hasToken ? "Saved. Press Connect." : "Saved without a token: Connect works, printing needs the token."
     }
 
     enum SetupError: LocalizedError {
@@ -114,19 +118,136 @@ final class PrinterModel: ObservableObject {
         var errorDescription: String? { "Could not save the token in your keychain." }
     }
 
-    /// Connect, do `work`, and always close the link.
+    // MARK: connection
+
+    enum Connection: Equatable {
+        case disconnected, connecting, connected
+    }
+
+    /// The state of the held-open link (the Connect button).
+    @Published private(set) var connection = Connection.disconnected
+    /// True from Connect until Disconnect: a dropped link is opened again.
+    @Published private(set) var wantsConnection = false
+    private var link: BluetoothLink?
+    private var client: PrinterClient?
+    private var keeper: Task<Void, Never>?
+    /// One conversation with the printer at a time: replies are read off one shared link.
+    private var talking = false
+
+    /// Seconds between checks while connected (the printer drops a link left idle).
+    static let keepAliveEvery: UInt64 = 3
+    /// Seconds between resets of the printer's ten-minute auto-off timer while connected.
+    static let stayAwakeEvery: TimeInterval = 240
+
+    /// Pairs if needed, opens the serial port and holds it open until `disconnect()`,
+    /// reconnecting whenever the printer drops it.
+    func connect() {
+        guard hasAddress, !wantsConnection else { return }
+        wantsConnection = true
+        keeper?.cancel()
+        keeper = Task { [weak self] in await self?.holdLink() }
+    }
+
+    func disconnect() {
+        wantsConnection = false
+        keeper?.cancel()
+        keeper = nil
+        closeLink()
+        connection = .disconnected
+        message = "Disconnected."
+    }
+
+    private func closeLink() {
+        link?.close()
+        link = nil
+        client = nil
+    }
+
+    private func holdLink() async {
+        var attempt = 0
+        while wantsConnection && !Task.isCancelled {
+            connection = .connecting
+            message = attempt == 0 ? "Connecting to the printer…" : "Reconnecting to the printer (try \(attempt + 1))…"
+            do {
+                let l = try await BluetoothLink.open(address: address) { [weak self] step in self?.message = step }
+                link = l
+                connection = .connected
+                attempt = 0
+                if let tok = try? parseToken(token) {
+                    let c = PrinterClient(link: l, token: tok)
+                    client = c
+                    do {
+                        let st = try await talk { try await c.status() }
+                        status = st
+                        firmware = ((try? await talk { try await c.deviceInfo() }) ?? [:])["fw_ver"] ?? firmware
+                        try? await talk { try await c.stayAwake() }
+                        message = st.problem ?? "Connected. The link stays open."
+                    } catch PrinterError.noAnswer {
+                        message = "Connected, but the printer does not answer: the token is probably wrong."
+                    }
+                } else {
+                    message = "Connected. The link stays open (add the token in Settings to print)."
+                }
+                try await keepAlive(l)
+            } catch is CancellationError {
+                return
+            } catch {
+                closeLink()
+                guard wantsConnection else { return }
+                connection = .connecting
+                attempt += 1
+                message = "\(error.localizedDescription) Trying again…"
+                let wait = UInt64(min(10, 2 + attempt * 2))
+                try? await Task.sleep(nanoseconds: wait * 1_000_000_000)
+            }
+        }
+    }
+
+    /// Returns (by throwing) when the link drops.
+    private func keepAlive(_ l: BluetoothLink) async throws {
+        var lastAwake = Date()
+        while wantsConnection {
+            try await Task.sleep(nanoseconds: Self.keepAliveEvery * 1_000_000_000)
+            guard l.isOpen else { throw BluetoothLink.LinkError.closed }
+            guard let c = client, !talking else { continue } // a print keeps the link busy itself
+            do {
+                let st = try await talk { try await c.status() }
+                status = st
+                if let p = st.problem, !busy { message = p }
+                if -lastAwake.timeIntervalSinceNow > Self.stayAwakeEvery {
+                    try await talk { try await c.stayAwake() }
+                    lastAwake = Date()
+                }
+            } catch PrinterError.noAnswer {
+                continue // a wrong token gets no answer, but the link is still up
+            }
+        }
+    }
+
+    /// Runs one exchange with the printer once nothing else is talking to it.
+    private func talk<T>(_ work: () async throws -> T) async throws -> T {
+        while talking { try await Task.sleep(nanoseconds: 50_000_000) }
+        talking = true
+        defer { talking = false }
+        return try await work()
+    }
+
+    /// Uses the open link when connected; otherwise connects just for `work`.
     private func withPrinter<T>(_ work: (PrinterClient) async throws -> T) async throws -> T {
+        if connection == .connected, let c = client {
+            return try await talk { try await work(c) }
+        }
         let tok = try parseToken(token)
-        let link = try await BluetoothLink.open(address: address)
-        defer { link.close() }
-        return try await work(PrinterClient(link: link, token: tok))
+        let l = try await BluetoothLink.open(address: address)
+        defer { l.close() }
+        return try await work(PrinterClient(link: l, token: tok))
     }
 
     /// Ask the printer how it is.
     func check() {
-        guard isSetUp, !busy else { return }
+        guard isSetUp, !busy, connection != .connecting else { return }
         busy = true
-        message = "Connecting to the printer…"
+        if connection != .connected { message = "Connecting to the printer…" }
         Task {
             defer { busy = false }
             do {
@@ -134,10 +255,10 @@ final class PrinterModel: ObservableObject {
                     (try await c.status(), (try? await c.deviceInfo()) ?? [:])
                 }
                 status = st
-                firmware = info["fw_ver"] ?? ""
+                firmware = info["fw_ver"] ?? firmware
                 message = st.problem ?? (st.isPrinting ? st.phaseWords : "Ready to print.")
             } catch {
-                status = nil
+                if connection != .connected { status = nil }
                 message = error.localizedDescription
             }
         }
@@ -145,7 +266,8 @@ final class PrinterModel: ObservableObject {
 
     func print() {
         guard canPrint, let photo else {
-            if !isSetUp { message = "Set up your printer first (MiPrinter ▸ Settings…)." }
+            if !hasAddress { message = "Choose your printer first (MiPrinter ▸ Settings…)." }
+            else if !hasToken { message = "Printing needs the printer's token (MiPrinter ▸ Settings…)." }
             return
         }
         busy = true

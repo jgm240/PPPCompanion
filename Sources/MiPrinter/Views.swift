@@ -124,8 +124,12 @@ struct PrinterBox: View {
     var body: some View {
         GroupBox("Printer") {
             VStack(alignment: .leading, spacing: 8) {
-                if model.isSetUp {
-                    Text(model.printerName.isEmpty ? model.address : model.printerName).font(.headline).lineLimit(1)
+                if model.hasAddress {
+                    HStack(spacing: 6) {
+                        Circle().fill(dotColor).frame(width: 8, height: 8)
+                        Text(model.printerName.isEmpty ? model.address : model.printerName).font(.headline).lineLimit(1)
+                    }
+                    Text(connectionWords).font(.caption).foregroundStyle(.secondary)
                     if let s = model.status {
                         if let b = s.battery {
                             HStack {
@@ -134,14 +138,19 @@ struct PrinterBox: View {
                             }
                         }
                         Text(s.isPrinting ? s.phaseWords : "Idle").foregroundStyle(.secondary)
-                    } else {
-                        Text("Not connected").foregroundStyle(.secondary)
                     }
                     if !model.firmware.isEmpty {
                         Text("Firmware \(model.firmware)").font(.caption).foregroundStyle(.secondary)
                     }
+                    if model.wantsConnection {
+                        Button { model.disconnect() } label: { Label("Disconnect", systemImage: "link").frame(maxWidth: .infinity) }
+                    } else {
+                        Button { model.connect() } label: { Label("Connect", systemImage: "link").frame(maxWidth: .infinity) }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(model.busy)
+                    }
                     HStack {
-                        Button("Check") { model.check() }.disabled(model.busy)
+                        Button("Check") { model.check() }.disabled(model.busy || !model.hasToken || model.connection == .connecting)
                         SettingsLink { Text("Change…") }
                     }
                 } else {
@@ -151,6 +160,22 @@ struct PrinterBox: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(4)
+        }
+    }
+
+    private var dotColor: Color {
+        switch model.connection {
+        case .connected: return .green
+        case .connecting: return .orange
+        case .disconnected: return .secondary.opacity(0.5)
+        }
+    }
+
+    private var connectionWords: String {
+        switch model.connection {
+        case .connected: return "Connected, keeping the link open"
+        case .connecting: return model.wantsConnection ? "Connecting, will keep trying…" : "Connecting…"
+        case .disconnected: return "Not connected"
         }
     }
 
@@ -199,7 +224,7 @@ struct SetupView: View {
             }
             Section {
                 TextField("Bluetooth address", text: $address, prompt: Text("AA:BB:CC:DD:EE:FF"))
-                SecureField("Token", text: $token, prompt: Text("24 hex characters"))
+                SecureField("Token", text: $token, prompt: Text("24 hex characters (optional for Connect)"))
                 HStack {
                     Text("The token is the printer's own key, set by Mi Home. It is kept in your keychain.")
                         .font(.callout).foregroundStyle(.secondary)
