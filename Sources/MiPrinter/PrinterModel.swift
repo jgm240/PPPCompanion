@@ -196,7 +196,11 @@ final class PrinterModel: ObservableObject {
                         ConnectLog.write("connected and the token works")
                     } catch PrinterError.noAnswer {
                         message = "Connected, but the printer does not answer: the token is probably wrong."
-                        ConnectLog.write("port open but no answer to status — token likely wrong, or the printer rejects an unbound app")
+                        if l.totalReceived > 0 {
+                            ConnectLog.write("no readable answer, but the printer sent \(l.totalReceived) bytes — framing is fine, so the TOKEN is wrong")
+                        } else {
+                            ConnectLog.write("no answer and the printer sent 0 bytes — it is ignoring us (wrong channel, or it refuses an unbound app)")
+                        }
                     }
                 } else {
                     message = "Connected. The link stays open (add the token in Settings to print)."
@@ -243,7 +247,7 @@ final class PrinterModel: ObservableObject {
                     lastAwake = Date()
                 }
             } catch PrinterError.noAnswer {
-                ConnectLog.write("keep-alive: no answer (the link is still up)")
+                ConnectLog.write("keep-alive: no answer (\(l.totalReceived) bytes received so far, link still up)")
                 continue // a wrong token gets no answer, but the link is still up
             }
         }

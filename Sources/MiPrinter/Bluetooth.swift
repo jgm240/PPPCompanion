@@ -11,6 +11,8 @@ final class BluetoothLink: NSObject, PrinterLink {
     private var incoming = [UInt8]()
     private var closed = false
     private var opened: CheckedContinuation<Void, Error>?
+    /// Total bytes the printer has ever sent us (for diagnostics).
+    private(set) var totalReceived = 0
 
     private init(device: IOBluetoothDevice) {
         self.device = device
@@ -112,7 +114,10 @@ extension BluetoothLink: IOBluetoothRFCOMMChannelDelegate {
     nonisolated func rfcommChannelData(_ rfcommChannel: IOBluetoothRFCOMMChannel!, data dataPointer: UnsafeMutableRawPointer!, length dataLength: Int) {
         guard let dataPointer, dataLength > 0 else { return }
         let bytes = Array(UnsafeRawBufferPointer(start: dataPointer, count: dataLength))
-        MainActor.assumeIsolated { incoming += bytes }
+        MainActor.assumeIsolated {
+            incoming += bytes
+            totalReceived += bytes.count
+        }
     }
 
     nonisolated func rfcommChannelClosed(_ rfcommChannel: IOBluetoothRFCOMMChannel!) {
