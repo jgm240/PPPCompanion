@@ -140,7 +140,13 @@ struct PrinterBox: View {
                     }
                     Text(connectionWords).font(.caption).foregroundStyle(.secondary)
                     if let s = model.status {
-                        if let b = s.battery {
+                        if s.startingUp {
+                            // the printer's battery value is a placeholder until it leaves "init"
+                            HStack {
+                                Image(systemName: "battery.0percent").foregroundStyle(.secondary)
+                                Text("Battery unknown (printer still starting up)").font(.caption).foregroundStyle(.secondary)
+                            }
+                        } else if let b = s.battery {
                             HStack {
                                 Image(systemName: batteryIcon(b)).foregroundStyle(b <= 15 ? .red : .primary)
                                 Text("\(b)%")

@@ -307,7 +307,9 @@ final class PrinterModel: ObservableObject {
         }
         guard force || !busy else { return }
         if !force, let st = status, !st.readyToPrint {
-            message = "The printer isn't ready: \(st.stateWords). Load ZINK paper and charge it (it's at \(st.battery.map { "\($0)%" } ?? "low")), then print — or use Force Print to try anyway."
+            message = st.startingUp
+                ? "The printer is stuck starting up, so it refuses to print (and its battery reading isn't real yet). Check that ZINK paper is loaded with the blue Smart Sheet on top and the cover is shut, then switch it off and on."
+                : "The printer isn't ready: \(st.stateWords). Use Force Print to try anyway."
             return
         }
         if force { printTask?.cancel() } // drop a stuck attempt and take over

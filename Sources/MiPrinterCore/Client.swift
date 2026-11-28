@@ -44,6 +44,10 @@ public struct PrinterStatus: Equatable, Sendable {
     /// Ready to accept a print: between jobs and past the "init" startup sub-state.
     public var readyToPrint: Bool { !isPrinting && (phase == "idle" || phase.isEmpty) }
 
+    /// Stuck in its startup sub-state. While here the printer reports placeholder values (its
+    /// battery reading does not update), so do not trust `battery` until it leaves "init".
+    public var startingUp: Bool { !isPrinting && phase == "init" }
+
     /// A plain-words state for the UI.
     public var stateWords: String {
         if isPrinting { return phaseWords }
