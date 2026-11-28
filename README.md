@@ -1,0 +1,58 @@
+# MiPrinter
+
+A small Mac app for the **Xiaomi Mi Portable Photo Printer** (the 2×3″ ZINK printer, model
+XMKDDYJ01HM, Mi Home id `hannto.printer.basil`). It prints photos straight from your Mac over
+Bluetooth, without a phone.
+
+- Open a photo (⌘O, drag and drop, paste, or *Open With* in Finder). HEIC, JPEG and PNG all work.
+- See it on the paper: **Fill** (crop to cover) or **Whole photo** (white bands), turn it left or
+  right. Wide photos stand up on their own.
+- Choose 1–10 copies and **Print** (⌘P), with progress ("Sending the photo", "Warming up",
+  "Printing").
+- See the printer's battery, what it is doing and its firmware version.
+
+## Setting up
+
+1. Switch the printer on. Open **MiPrinter ▸ Settings…** (⌘,).
+2. Pick the printer from the list (press **Search Nearby** if it is not there), or type its
+   Bluetooth address.
+3. Paste the printer's **token**: 24 hex characters that Mi Home gave the printer when you set it
+   up. Every printer has its own. A Xiaomi cloud token extractor (for example
+   [Xiaomi-cloud-tokens-extractor](https://github.com/PiotrMachowski/Xiaomi-cloud-tokens-extractor))
+   or Home Assistant's Xiaomi integration can show it.
+4. **Save**. The token goes into your login keychain; the address into the app's preferences.
+
+The first connection asks for Bluetooth permission. If macOS asks to pair, accept.
+
+## Building
+
+Needs macOS 14 or later and Xcode (or its command-line tools).
+
+```bash
+./build.sh            # builds build/MiPrinter.app
+```
+
+```bash
+./build.sh install    # also copies it to /Applications
+```
+
+```bash
+swift test            # protocol and layout tests, against a pretend printer
+```
+
+## How it works
+
+The printer speaks Bluetooth Classic (RFCOMM channel 1, not BLE). Each frame carries an
+RC4-encrypted JSON-RPC message (status, battery, the print job) or a 924-byte piece of the photo
+as a 1040 × 1560 baseline JPEG; the RC4 key is the token. `Sources/MiPrinterCore` has the
+protocol, `Sources/MiPrinter` the app and the IOBluetooth link.
+
+The protocol follows the notes in the MIT-licensed
+[mi-portable-photo-printer](https://github.com/fliptheweb/mi-portable-photo-printer) project; this
+is a fresh Swift implementation.
+
+## Not affiliated
+
+Xiaomi and Hannto are trademarks of their owners. MiPrinter is an unofficial app, not made,
+endorsed or supported by Xiaomi or Hannto. It does not work with other models, such as the
+Portable Photo Printer Pro or the Instant Photo Printer 1S, which use different protocols.

@@ -1,0 +1,251 @@
+import AppKit
+import MiPrinterCore
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct ContentView: View {
+    @EnvironmentObject var model: PrinterModel
+    @State private var dropping = false
+
+    var body: some View {
+        HStack(spacing: 0) {
+            paper
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(28)
+            Divider()
+            Sidebar()
+                .frame(width: 270)
+        }
+        .frame(minWidth: 640, minHeight: 520)
+        .onPasteCommand(of: [.fileURL, .png, .tiff]) { _ in model.paste() }
+    }
+
+    private var paper: some View {
+        VStack(spacing: 10) {
+            ZStack {
+                Rectangle().fill(.white)
+                if let img = model.preview {
+                    Image(decorative: img, scale: 2).resizable().aspectRatio(contentMode: .fit)
+                } else {
+                    VStack(spacing: 10) {
+                        Image(systemName: "photo.on.rectangle.angled").font(.system(size: 40)).foregroundStyle(.secondary)
+                        Text("Drop a photo here").font(.headline).foregroundStyle(.secondary)
+                        Button("Choose Photo…") { model.chooseFile() }
+                    }
+                    .foregroundStyle(.gray)
+                }
+            }
+            .aspectRatio(2.0 / 3.0, contentMode: .fit)
+            .frame(maxWidth: 360, maxHeight: 540)
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+            .shadow(color: .black.opacity(0.25), radius: 8, y: 3)
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(dropping ? Color.accentColor : .clear, lineWidth: 3))
+            .onDrop(of: [.fileURL, .image], isTargeted: $dropping, perform: drop)
+            Text(model.photoName.isEmpty ? "2 × 3 in sticky-backed ZINK paper" : model.photoName)
+                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        }
+    }
+
+    private func drop(_ providers: [NSItemProvider]) -> Bool {
+        guard let p = providers.first else { return false }
+        if p.canLoadObject(ofClass: URL.self) {
+            _ = p.loadObject(ofClass: URL.self) { url, _ in
+                if let url { Task { @MainActor in model.open(url) } }
+            }
+            return true
+        }
+        p.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in
+            if let data { Task { @MainActor in model.open(data: data, name: p.suggestedName ?? "Dropped photo") } }
+        }
+        return true
+    }
+}
+
+struct Sidebar: View {
+    @EnvironmentObject var model: PrinterModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            GroupBox("Photo") {
+                VStack(alignment: .leading, spacing: 10) {
+                    Button("Choose Photo…") { model.chooseFile() }
+                        .keyboardShortcut("o")
+                    Picker("Fit", selection: $model.fit) {
+                        ForEach(PhotoFit.allCases) { Text($0.label).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    HStack {
+                        Text("Turn")
+                        Spacer()
+                        Button { model.turns = (model.turns + 3) % 4 } label: { Image(systemName: "rotate.left") }
+                            .help("Turn left")
+                        Button { model.turns = (model.turns + 1) % 4 } label: { Image(systemName: "rotate.right") }
+                            .help("Turn right")
+                    }
+                    Stepper(value: $model.copies, in: 1...10) {
+                        Text(model.copies == 1 ? "1 copy" : "\(model.copies) copies")
+                    }
+                }
+                .padding(4)
+            }
+
+            Button {
+                model.print()
+            } label: {
+                Label("Print", systemImage: "printer.fill").frame(maxWidth: .infinity)
+            }
+            .controlSize(.large)
+            .buttonStyle(.borderedProminent)
+            .keyboardShortcut("p")
+            .disabled(!model.canPrint)
+
+            if let p = model.progress {
+                VStack(alignment: .leading, spacing: 4) {
+                    ProgressView(value: p.fraction)
+                    Text(p.text).font(.callout)
+                }
+            }
+            if !model.message.isEmpty {
+                Text(model.message).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
+
+            Spacer()
+            PrinterBox()
+        }
+        .padding(16)
+    }
+}
+
+struct PrinterBox: View {
+    @EnvironmentObject var model: PrinterModel
+
+    var body: some View {
+        GroupBox("Printer") {
+            VStack(alignment: .leading, spacing: 8) {
+                if model.isSetUp {
+                    Text(model.printerName.isEmpty ? model.address : model.printerName).font(.headline).lineLimit(1)
+                    if let s = model.status {
+                        if let b = s.battery {
+                            HStack {
+                                Image(systemName: batteryIcon(b)).foregroundStyle(b <= 15 ? .red : .primary)
+                                Text("\(b)%")
+                            }
+                        }
+                        Text(s.isPrinting ? s.phaseWords : "Idle").foregroundStyle(.secondary)
+                    } else {
+                        Text("Not connected").foregroundStyle(.secondary)
+                    }
+                    if !model.firmware.isEmpty {
+                        Text("Firmware \(model.firmware)").font(.caption).foregroundStyle(.secondary)
+                    }
+                    HStack {
+                        Button("Check") { model.check() }.disabled(model.busy)
+                        SettingsLink { Text("Change…") }
+                    }
+                } else {
+                    Text("No printer yet").foregroundStyle(.secondary)
+                    SettingsLink { Text("Set Up Printer…") }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(4)
+        }
+    }
+
+    private func batteryIcon(_ b: Int) -> String {
+        switch b {
+        case ..<13: return "battery.0percent"
+        case ..<38: return "battery.25percent"
+        case ..<63: return "battery.50percent"
+        case ..<88: return "battery.75percent"
+        default: return "battery.100percent"
+        }
+    }
+}
+
+struct SetupView: View {
+    @EnvironmentObject var model: PrinterModel
+    @StateObject private var search = NearbySearch()
+    @State private var paired = [BluetoothDevice]()
+    @State private var address = ""
+    @State private var name = ""
+    @State private var token = ""
+    @State private var error = ""
+
+    var body: some View {
+        Form {
+            Section {
+                Text("Switch the printer on. If it is not in the list, press Search, or pair it first in System Settings ▸ Bluetooth.")
+                    .font(.callout).foregroundStyle(.secondary)
+                List(selection: Binding(get: { address.isEmpty ? nil : address }, set: { pick($0) })) {
+                    if !paired.isEmpty {
+                        Section("Paired with this Mac") { rows(paired) }
+                    }
+                    if !search.found.isEmpty {
+                        Section("Nearby") { rows(search.found.filter { d in !paired.contains { $0.address == d.address } }) }
+                    }
+                }
+                .frame(minHeight: 150)
+                HStack {
+                    Button(search.searching ? "Searching…" : "Search Nearby") { search.start() }.disabled(search.searching)
+                    if search.searching { ProgressView().controlSize(.small) }
+                }
+            } header: {
+                Text("Printer")
+            }
+            Section {
+                TextField("Bluetooth address", text: $address, prompt: Text("AA:BB:CC:DD:EE:FF"))
+                SecureField("Token", text: $token, prompt: Text("24 hex characters"))
+                Text("The token is the printer's own key, set by Mi Home. A Xiaomi cloud token extractor or Home Assistant can show it. It is kept in your keychain.")
+                    .font(.callout).foregroundStyle(.secondary)
+            } header: {
+                Text("Connection")
+            }
+            if !error.isEmpty {
+                Text(error).foregroundStyle(.red)
+            }
+            HStack {
+                Spacer()
+                Button("Save") { save() }.keyboardShortcut(.defaultAction)
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: 480, height: 560)
+        .onAppear {
+            paired = pairedDevices()
+            address = model.address
+            name = model.printerName
+            token = model.token
+        }
+        .onDisappear { search.stop() }
+    }
+
+    private func rows(_ list: [BluetoothDevice]) -> some View {
+        ForEach(list) { d in
+            VStack(alignment: .leading) {
+                Text(d.name.isEmpty ? "(no name)" : d.name).fontWeight(d.looksLikePrinter ? .semibold : .regular)
+                Text(d.address).font(.caption).foregroundStyle(.secondary)
+            }
+            .tag(d.address)
+        }
+    }
+
+    private func pick(_ a: String?) {
+        guard let a else { return }
+        address = a
+        name = (paired + search.found).first { $0.address == a }?.name ?? ""
+    }
+
+    private func save() {
+        do {
+            let known = (paired + search.found).first { $0.address == normalAddress(address) }?.name
+            try model.saveSetup(address: address, name: known ?? name, token: token)
+            error = ""
+            NSApp.keyWindow?.close()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
