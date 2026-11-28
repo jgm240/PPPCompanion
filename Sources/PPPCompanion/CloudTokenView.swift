@@ -1,7 +1,7 @@
 // Gets the printer's token from the Xiaomi account: sign in on Xiaomi's own page (or scan a QR code
 // with Mi Home), then pick the printer.
 import CoreImage.CIFilterBuiltins
-import MiPrinterCore
+import PPPCompanionCore
 import SwiftUI
 import WebKit
 
@@ -28,7 +28,7 @@ struct CloudTokenView: View {
             Text("Sign In to Your Xiaomi Account").font(.title3).bold()
             content.frame(maxWidth: .infinity, maxHeight: .infinity)
             HStack {
-                Text("This only reads your device list. MiPrinter keeps the printer's token and nothing else.")
+                Text("This only reads your device list. PPPCompanion keeps the printer's token and nothing else.")
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button("Cancel") { close() }.keyboardShortcut(.cancelAction)
@@ -322,14 +322,14 @@ struct LoginPage: NSViewRepresentable {
     }
 }
 
-/// A short, secret-free record of the last sign-in, in ~/Library/Logs/MiPrinter/signin.log.
+/// A short, secret-free record of the last sign-in, in ~/Library/Logs/PPPCompanion/signin.log.
 enum SignInLog {
-    static let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/MiPrinter/signin.log")
+    static let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/PPPCompanion/signin.log")
 
     static func start() {
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? Data().write(to: url)
-        write("MiPrinter \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?") sign-in")
+        write("PPPCompanion \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?") sign-in")
     }
 
     static func write(_ line: String) {

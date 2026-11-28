@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import MiPrinterCore
+@testable import PPPCompanionCore
 
 /// A pretend Xiaomi: QR sign-in, then signed and encrypted device calls.
 final class FakeXiaomi: CloudHTTP {

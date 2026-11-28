@@ -1,5 +1,5 @@
 import Foundation
-@testable import MiPrinterCore
+@testable import PPPCompanionCore
 
 /// A pretend printer that speaks the protocol.
 final class FakePrinter: PrinterLink {

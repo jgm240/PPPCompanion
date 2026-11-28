@@ -1,6 +1,6 @@
 import CoreGraphics
 import XCTest
-@testable import MiPrinterCore
+@testable import PPPCompanionCore
 
 final class ProtocolTests: XCTestCase {
     let token = try! parseToken("00112233445566778899aabb")

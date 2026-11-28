@@ -2,24 +2,24 @@
 import PackageDescription
 
 let package = Package(
-    name: "MiPrinter",
+    name: "PPPCompanion",
     platforms: [.macOS(.v14)],
     products: [
-        .executable(name: "MiPrinter", targets: ["MiPrinter"]),
+        .executable(name: "PPPCompanion", targets: ["PPPCompanion"]),
     ],
     targets: [
-        .target(name: "MiPrinterCore"),
+        .target(name: "PPPCompanionCore"),
         .executableTarget(
-            name: "MiPrinter",
-            dependencies: ["MiPrinterCore"],
+            name: "PPPCompanion",
+            dependencies: ["PPPCompanionCore"],
             linkerSettings: [.linkedFramework("IOBluetooth"), .linkedFramework("WebKit")]
         ),
         .executableTarget(
             name: "probe",
-            dependencies: ["MiPrinterCore"],
+            dependencies: ["PPPCompanionCore"],
             exclude: ["Info.plist"],
             linkerSettings: [.linkedFramework("IOBluetooth")]
         ),
-        .testTarget(name: "MiPrinterCoreTests", dependencies: ["MiPrinterCore"]),
+        .testTarget(name: "PPPCompanionCoreTests", dependencies: ["PPPCompanionCore"]),
     ]
 )

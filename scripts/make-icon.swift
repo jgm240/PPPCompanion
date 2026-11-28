@@ -1,4 +1,4 @@
-// Draws MiPrinter's icon (a photo coming out of a small printer) into an .iconset folder.
+// Draws PPPCompanion's icon (a photo coming out of a small printer) into an .iconset folder.
 // Usage: swift scripts/make-icon.swift <out.iconset>
 import AppKit
 

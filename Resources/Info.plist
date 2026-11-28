@@ -5,17 +5,17 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>MiPrinter</string>
+	<string>PPPCompanion</string>
 	<key>CFBundleExecutable</key>
-	<string>MiPrinter</string>
+	<string>PPPCompanion</string>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
-	<string>local.miprinter.MiPrinter</string>
+	<string>local.pppcompanion.PPPCompanion</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>MiPrinter</string>
+	<string>PPPCompanion</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -29,7 +29,7 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>MiPrinter connects to your Xiaomi Mi Portable Photo Printer over Bluetooth to print photos and read its battery.</string>
+	<string>PPPCompanion connects to your Xiaomi Mi Portable Photo Printer over Bluetooth to print photos and read its battery.</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>

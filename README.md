@@ -1,4 +1,4 @@
-# MiPrinter
+# PPPCompanion
 
 A small Mac app for the **Xiaomi Mi Portable Photo Printer** (the 2×3″ ZINK printer, model
 XMKDDYJ01HM, Mi Home id `hannto.printer.basil`). It prints photos straight from your Mac over
@@ -12,21 +12,21 @@ Bluetooth, without a phone.
 - See the printer's battery, what it is doing and its firmware version.
 - **Connect** pairs the printer with your Mac if needed, opens its serial port and holds it open,
   reconnecting by itself if the printer drops it, until you press Disconnect. It works with just
-  the printer chosen, before you have its token. With the token, MiPrinter also checks the status
-  every few seconds and keeps the printer from switching itself off. Without Connect, MiPrinter
+  the printer chosen, before you have its token. With the token, PPPCompanion also checks the status
+  every few seconds and keeps the printer from switching itself off. Without Connect, PPPCompanion
   connects just for each check or print.
 
 ## Setting up
 
-1. Switch the printer on. Open **MiPrinter ▸ Settings…** (⌘,).
+1. Switch the printer on. Open **PPPCompanion ▸ Settings…** (⌘,).
 2. Pick the printer from the list (press **Search Nearby** if it is not there), or type its
    Bluetooth address.
 3. Press **Get from Xiaomi Account…** and sign in on Xiaomi's own login page, which opens inside
    the app (email, phone number or Xiaomi ID and password; Xiaomi asks for any verification code
-   itself). Use the account you set the printer up with in Mi Home. MiPrinter then looks through
+   itself). Use the account you set the printer up with in Mi Home. PPPCompanion then looks through
    your devices in every Xiaomi region, finds the printer and fills in its token and address.
    With a phone you can scan a QR code with Mi Home instead. The login page runs in a private
-   browser that keeps nothing, and MiPrinter keeps nothing from the sign-in except the token.
+   browser that keeps nothing, and PPPCompanion keeps nothing from the sign-in except the token.
    (You can also paste the token yourself: 24 hex characters, the printer's own key from Mi Home.)
 4. **Save**. The token goes into your login keychain; the address into the app's preferences.
 
@@ -37,7 +37,7 @@ The first connection asks for Bluetooth permission. If macOS asks to pair, accep
 Needs macOS 14 or later and Xcode (or its command-line tools).
 
 ```bash
-./build.sh            # builds build/MiPrinter.app
+./build.sh            # builds build/PPPCompanion.app
 ```
 
 ```bash
@@ -52,8 +52,8 @@ swift test            # protocol and layout tests, against a pretend printer
 
 The printer speaks Bluetooth Classic (RFCOMM channel 1, not BLE). Each frame carries an
 RC4-encrypted JSON-RPC message (status, battery, the print job) or a 924-byte piece of the photo
-as a 1040 × 1560 baseline JPEG; the RC4 key is the token. `Sources/MiPrinterCore` has the
-protocol, `Sources/MiPrinter` the app and the IOBluetooth link.
+as a 1040 × 1560 baseline JPEG; the RC4 key is the token. `Sources/PPPCompanionCore` has the
+protocol, `Sources/PPPCompanion` the app and the IOBluetooth link.
 
 The protocol follows the notes in the MIT-licensed
 [mi-portable-photo-printer](https://github.com/fliptheweb/mi-portable-photo-printer) project, and
@@ -64,6 +64,6 @@ implementations. Xiaomi's cloud endpoints are unofficial and may change.
 
 ## Not affiliated
 
-Xiaomi and Hannto are trademarks of their owners. MiPrinter is an unofficial app, not made,
+Xiaomi and Hannto are trademarks of their owners. PPPCompanion is an unofficial app, not made,
 endorsed or supported by Xiaomi or Hannto. It does not work with other models, such as the
 Portable Photo Printer Pro or the Instant Photo Printer 1S, which use different protocols.

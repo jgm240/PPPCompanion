@@ -1,7 +1,7 @@
 // Bluetooth Classic for the printer: an RFCOMM link, the list of paired devices, and a nearby search.
 import Foundation
 import IOBluetooth
-import MiPrinterCore
+import PPPCompanionCore
 
 /// An RFCOMM channel to the printer. Lives on the main thread, where IOBluetooth delivers its callbacks.
 @MainActor

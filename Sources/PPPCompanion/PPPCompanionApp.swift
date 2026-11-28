@@ -14,12 +14,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 @main
-struct MiPrinterApp: App {
+struct PPPCompanionApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var model = PrinterModel()
 
     var body: some Scene {
-        Window("MiPrinter", id: "main") {
+        Window("PPPCompanion", id: "main") {
             ContentView()
                 .environmentObject(model)
                 .onAppear {

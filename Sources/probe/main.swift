@@ -2,13 +2,13 @@
 // test print. For diagnostics only, on the user's own printer.
 //   probe <address> <token-file> [channelID] [status|print]
 // The token is read from a file (never passed on the command line) and never printed. Output goes
-// to ~/Library/Logs/MiPrinter/probe.log (and stderr).
+// to ~/Library/Logs/PPPCompanion/probe.log (and stderr).
 import CoreGraphics
 import Foundation
 import IOBluetooth
-import MiPrinterCore
+import PPPCompanionCore
 
-let logURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/MiPrinter/probe.log")
+let logURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/PPPCompanion/probe.log")
 try? FileManager.default.createDirectory(at: logURL.deletingLastPathComponent(), withIntermediateDirectories: true)
 try? Data().write(to: logURL)
 func say(_ s: String) {

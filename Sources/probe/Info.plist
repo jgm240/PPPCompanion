@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleIdentifier</key>
-	<string>local.miprinter.probe</string>
+	<string>local.pppcompanion.probe</string>
 	<key>CFBundleName</key>
 	<string>probe</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>

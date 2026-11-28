@@ -3,6 +3,7 @@ import Foundation
 import Security
 
 enum Keychain {
+    // Kept under the original name so a token saved before the app was renamed still loads.
     private static let service = "MiPrinter printer token"
 
     static func token(for address: String) -> String {
@@ -25,7 +26,7 @@ enum Keychain {
         guard !token.isEmpty else { return true }
         var add = base
         add[kSecValueData] = Data(token.utf8)
-        add[kSecAttrLabel] = "MiPrinter token"
+        add[kSecAttrLabel] = "PPPCompanion token"
         return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
     }
 }

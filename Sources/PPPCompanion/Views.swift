@@ -1,5 +1,5 @@
 import AppKit
-import MiPrinterCore
+import PPPCompanionCore
 import SwiftUI
 import UniformTypeIdentifiers
 

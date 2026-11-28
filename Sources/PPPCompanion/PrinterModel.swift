@@ -2,7 +2,7 @@
 import AppKit
 import Foundation
 import ImageIO
-import MiPrinterCore
+import PPPCompanionCore
 import UniformTypeIdentifiers
 
 @MainActor
@@ -97,7 +97,7 @@ final class PrinterModel: ObservableObject {
 
     // MARK: printer
 
-    /// Saves the chosen printer. The token may be left empty: MiPrinter can still connect.
+    /// Saves the chosen printer. The token may be left empty: PPPCompanion can still connect.
     func saveSetup(address newAddress: String, name: String, token newToken: String) throws {
         let a = newAddress.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "-", with: ":").uppercased()
         let t = newToken.filter { !$0.isWhitespace }.lowercased()
@@ -301,8 +301,8 @@ final class PrinterModel: ObservableObject {
 
     func print(force: Bool = false) {
         guard let photo, canForcePrint else {
-            if !hasAddress { message = "Choose your printer first (MiPrinter ▸ Settings…)." }
-            else if !hasToken { message = "Printing needs the printer's token (MiPrinter ▸ Settings…)." }
+            if !hasAddress { message = "Choose your printer first (PPPCompanion ▸ Settings…)." }
+            else if !hasToken { message = "Printing needs the printer's token (PPPCompanion ▸ Settings…)." }
             return
         }
         guard force || !busy else { return }
@@ -339,17 +339,17 @@ final class PrinterModel: ObservableObject {
     }
 }
 
-/// A short, secret-free record of the last Connect attempt, in ~/Library/Logs/MiPrinter/connect.log.
+/// A short, secret-free record of the last Connect attempt, in ~/Library/Logs/PPPCompanion/connect.log.
 /// It never holds the token or any key — only steps, the printer's name, the address suffix, and
 /// status values such as the battery level.
 enum ConnectLog {
-    static let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/MiPrinter/connect.log")
+    static let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/PPPCompanion/connect.log")
 
     @MainActor static func start(address: String, name: String, hasToken: Bool) {
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? Data().write(to: url)
         let tail = address.replacingOccurrences(of: ":", with: "").suffix(4)
-        write("MiPrinter \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?") connect")
+        write("PPPCompanion \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?") connect")
         write("printer \(name.isEmpty ? "?" : name) (…\(tail)); token \(hasToken ? "saved" : "none")")
     }
 
