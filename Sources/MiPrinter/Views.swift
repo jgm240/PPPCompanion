@@ -200,6 +200,7 @@ struct SetupView: View {
     @State private var error = ""
     @State private var askCloud = false
     @State private var cloudNote = ""
+    @State private var revealToken = false
 
     var body: some View {
         Form {
@@ -224,7 +225,25 @@ struct SetupView: View {
             }
             Section {
                 TextField("Bluetooth address", text: $address, prompt: Text("AA:BB:CC:DD:EE:FF"))
-                SecureField("Token", text: $token, prompt: Text("24 hex characters (optional for Connect)"))
+                HStack {
+                    Group {
+                        if revealToken {
+                            TextField("Token", text: $token, prompt: Text("24 hex characters (optional for Connect)"))
+                                .font(.system(.body, design: .monospaced))
+                        } else {
+                            SecureField("Token", text: $token, prompt: Text("24 hex characters (optional for Connect)"))
+                        }
+                    }
+                    Button { revealToken.toggle() } label: {
+                        Image(systemName: revealToken ? "eye.slash" : "eye")
+                    }
+                    .buttonStyle(.borderless)
+                    .help(revealToken ? "Hide the token" : "Reveal the token")
+                }
+                if let verdict = tokenVerdict(token) {
+                    Label(verdict.text, systemImage: verdict.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                        .foregroundStyle(verdict.ok ? .green : .orange).font(.callout)
+                }
                 HStack {
                     Text("The token is the printer's own key, set by Mi Home. It is kept in your keychain.")
                         .font(.callout).foregroundStyle(.secondary)
@@ -262,6 +281,19 @@ struct SetupView: View {
                 cloudNote = "Got the token for “\(d.name.isEmpty ? d.model : d.name)”. Press Save."
             }
         }
+    }
+
+    /// A plain-words judgement of the token field, or nil when empty and untouched.
+    private func tokenVerdict(_ raw: String) -> (text: String, ok: Bool)? {
+        let t = raw.filter { !$0.isWhitespace }.lowercased()
+        if t.isEmpty { return ("Empty — no token. The printer will not answer.", false) }
+        guard t.allSatisfy(\.isHexDigit) else { return ("Has non-hex characters — a token is 0–9 and a–f only.", false) }
+        if t.count % 2 != 0 { return ("Odd length (\(t.count)) — a token has an even number of hex characters.", false) }
+        if let first = t.first, t.allSatisfy({ $0 == first }) {
+            return ("All “\(first)” — a placeholder, not a real token. The printer will not answer.", false)
+        }
+        if t.count != 24 { return ("\(t.count) hex characters — this printer's token is normally 24.", false) }
+        return ("Looks like a real 24-character token.", true)
     }
 
     private func rows(_ list: [BluetoothDevice]) -> some View {
