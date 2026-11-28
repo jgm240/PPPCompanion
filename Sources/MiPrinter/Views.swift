@@ -146,7 +146,7 @@ struct PrinterBox: View {
                                 Text("\(b)%")
                             }
                         }
-                        Text(s.isPrinting ? s.phaseWords : "Idle").foregroundStyle(.secondary)
+                        Text(s.stateWords).foregroundStyle(s.readyToPrint || s.isPrinting ? Color.secondary : Color.orange)
                     }
                     if !model.firmware.isEmpty {
                         Text("Firmware \(model.firmware)").font(.caption).foregroundStyle(.secondary)

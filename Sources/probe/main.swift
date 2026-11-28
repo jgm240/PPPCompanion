@@ -105,6 +105,19 @@ final class Printer {
         }
     }
 
+    /// Dump everything the printer tells us, including the full print_job reply (one attempt).
+    func diag() {
+        if let r = call("mixed_status", [], 10) { say("mixed_status (full): \(r)") } else { say("no mixed_status reply") }
+        if let r = call("get_prop", ["device_info"], 10) { say("get_prop device_info: \(r)") }
+        for prop in ["cap", "paper", "status", "error"] {
+            if let r = call("get_prop", [prop], 8) { say("get_prop \(prop): \(r)") }
+        }
+        guard let jpeg = Layout.jpeg(makeTestImage()) else { say("no jpeg"); return }
+        sendJSON("clean_data", ["delay_times": 0]); pump(0.6)
+        let params: [String: Any] = ["copies": 1, "channel": 64, "job_type": 0, "file_size": jpeg.count]
+        if let r = call("print_job", params, 30) { say("print_job reply (full): \(r)") } else { say("print_job: no reply") }
+    }
+
     func printTestCard() {
         say("rendering test card…")
         guard let jpeg = Layout.jpeg(makeTestImage()) else { say("could not make the JPEG"); return }
@@ -172,7 +185,11 @@ guard open == kIOReturnSuccess, let channel else { say("open channel \(channelID
 say("open channel \(channelID): ok, MTU \(channel.getMTU())")
 
 let printer = Printer(channel, del)
-if mode == "print" { printer.printTestCard() } else { printer.status() }
+switch mode {
+case "print": printer.printTestCard()
+case "diag": printer.diag()
+default: printer.status()
+}
 
 channel.close()
 device.closeConnection()

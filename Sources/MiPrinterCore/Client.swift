@@ -41,6 +41,17 @@ public struct PrinterStatus: Equatable, Sendable {
         }
     }
 
+    /// Ready to accept a print: between jobs and past the "init" startup sub-state.
+    public var readyToPrint: Bool { !isPrinting && (phase == "idle" || phase.isEmpty) }
+
+    /// A plain-words state for the UI.
+    public var stateWords: String {
+        if isPrinting { return phaseWords }
+        if readyToPrint { return "Idle, ready" }
+        if phase == "init" { return "Not ready — load paper and charge" }
+        return "Not ready (\(phase))"
+    }
+
     public var phaseWords: String { PrinterStatus.words(for: phase) }
 
     public static func words(for phase: String) -> String {
