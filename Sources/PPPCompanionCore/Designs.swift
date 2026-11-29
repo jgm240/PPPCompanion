@@ -199,6 +199,146 @@ public enum Designs {
         }
     }
 
+    // MARK: collectible monster card
+
+    public struct Monster: Sendable {
+        public enum Pattern: String, CaseIterable, Identifiable, Sendable {
+            case solid, gradient, dots, stripes, holo
+            public var id: String { rawValue }
+            public var label: String { rawValue.capitalized }
+        }
+        public struct Ability: Sendable, Identifiable {
+            public var id = UUID()
+            public var name: String
+            public var damage: String
+            public var text: String
+            public init(name: String = "", damage: String = "", text: String = "") { self.name = name; self.damage = damage; self.text = text }
+        }
+        public var name: String
+        public var hp: Int
+        public var element: String
+        public var image: CGImage?
+        public var color: (r: Double, g: Double, b: Double)
+        public var pattern: Pattern
+        public var abilities: [Ability]
+        public var flavor: String
+        public var rarity: Int // 0...5 stars
+
+        public init(name: String = "Ember Fox", hp: Int = 90, element: String = "Fire", image: CGImage? = nil,
+                    color: (r: Double, g: Double, b: Double) = (0.90, 0.35, 0.22), pattern: Pattern = .holo,
+                    abilities: [Ability] = [Ability(name: "Ember Claw", damage: "30", text: "Flip a coin. If heads, the foe is Burned.")],
+                    flavor: String = "", rarity: Int = 3) {
+            self.name = name; self.hp = hp; self.element = element; self.image = image
+            self.color = color; self.pattern = pattern; self.abilities = abilities; self.flavor = flavor; self.rarity = rarity
+        }
+    }
+
+    static func tint(_ c: NSColor, _ f: CGFloat) -> NSColor { c.blended(withFraction: f, of: .white) ?? c }
+
+    static func drawPattern(_ p: Monster.Pattern, color: NSColor, in rect: NSRect) {
+        NSColor.white.setFill(); NSBezierPath(rect: rect).fill()
+        switch p {
+        case .solid:
+            tint(color, 0.86).setFill(); NSBezierPath(rect: rect).fill()
+        case .gradient:
+            NSGradient(starting: tint(color, 0.72), ending: .white)?.draw(in: rect, angle: -90)
+        case .dots:
+            tint(color, 0.80).setFill()
+            var y = rect.minY + 30
+            while y < rect.maxY { var x = rect.minX + 30; while x < rect.maxX { NSBezierPath(ovalIn: NSRect(x: x, y: y, width: 14, height: 14)).fill(); x += 54 }; y += 54 }
+        case .stripes:
+            tint(color, 0.84).setStroke()
+            let path = NSBezierPath(); path.lineWidth = 16
+            var x = rect.minX - rect.height
+            while x < rect.maxX { path.move(to: NSPoint(x: x, y: rect.maxY)); path.line(to: NSPoint(x: x + rect.height, y: rect.minY)); x += 60 }
+            NSGraphicsContext.current?.saveGraphicsState(); NSBezierPath(rect: rect).addClip(); path.stroke(); NSGraphicsContext.current?.restoreGraphicsState()
+        case .holo:
+            let base: [NSColor] = [.systemPink, .systemOrange, .systemYellow, .systemGreen, .systemTeal, .systemPurple]
+            let hues = base.map { $0.withAlphaComponent(0.22) }
+            NSGraphicsContext.current?.saveGraphicsState(); NSBezierPath(rect: rect).addClip()
+            NSGradient(colors: hues)?.draw(in: rect, angle: 35)
+            NSGradient(colors: hues.reversed())?.draw(in: rect, angle: -20)
+            NSGraphicsContext.current?.restoreGraphicsState()
+        }
+    }
+
+    /// An original collectible monster card (not based on any existing game).
+    public static func collectibleCard(_ m: Monster) -> CGImage {
+        let (w, h) = (1050, 1500)
+        let color = NSColor(calibratedRed: m.color.r, green: m.color.g, blue: m.color.b, alpha: 1)
+        let frameC = color.blended(withFraction: 0.25, of: .black) ?? color
+        return image(w, h, background: .white) { size in
+            let card = NSRect(x: 0, y: 0, width: size.width, height: size.height)
+            drawPattern(m.pattern, color: color, in: card)
+            // outer frame
+            frameC.setStroke()
+            let border = NSBezierPath(roundedRect: card.insetBy(dx: 26, dy: 26), xRadius: 56, yRadius: 56)
+            border.lineWidth = 30
+            border.stroke()
+
+            let pad: CGFloat = 70
+            // name + HP header
+            text(m.name, in: NSRect(x: pad, y: 66, width: size.width - pad - 320, height: 96),
+                 font: fitFont(m.name, width: size.width - pad - 340, max: 78, weight: .heavy), color: ink, align: .left, wrap: false)
+            let hpText = "\(m.hp) HP"
+            text(hpText, in: NSRect(x: size.width - 320, y: 70, width: 250, height: 90),
+                 font: NSFont.systemFont(ofSize: 74, weight: .heavy), color: frameC, align: .right, wrap: false)
+            if !m.element.isEmpty {
+                let label = m.element.uppercased()
+                let f = NSFont.systemFont(ofSize: 34, weight: .bold)
+                let tw = (label as NSString).size(withAttributes: [.font: f]).width + 56
+                let chip = NSRect(x: pad, y: 176, width: tw, height: 54)
+                color.setFill(); NSBezierPath(roundedRect: chip, xRadius: 27, yRadius: 27).fill()
+                text(label, in: NSRect(x: chip.minX, y: chip.minY + 8, width: chip.width, height: 40), font: f, color: .white, align: .center, wrap: false)
+            }
+
+            // art window
+            let art = NSRect(x: pad, y: 256, width: size.width - 2 * pad, height: 620)
+            NSColor.white.setFill(); NSBezierPath(roundedRect: art, xRadius: 24, yRadius: 24).fill()
+            if let im = m.image {
+                NSGraphicsContext.current?.saveGraphicsState()
+                NSBezierPath(roundedRect: art.insetBy(dx: 10, dy: 10), xRadius: 18, yRadius: 18).addClip()
+                drawAspectFill(im, in: art.insetBy(dx: 10, dy: 10))
+                NSGraphicsContext.current?.restoreGraphicsState()
+            } else {
+                text("add art", in: art, font: NSFont.systemFont(ofSize: 48, weight: .medium), color: NSColor(white: 0.7, alpha: 1))
+            }
+            frameC.setStroke(); let ab = NSBezierPath(roundedRect: art, xRadius: 24, yRadius: 24); ab.lineWidth = 10; ab.stroke()
+
+            // abilities
+            var y: CGFloat = 930
+            for a in m.abilities.prefix(3) where !a.name.isEmpty {
+                color.withAlphaComponent(0.9).setFill()
+                NSBezierPath(ovalIn: NSRect(x: pad, y: y + 10, width: 36, height: 36)).fill()
+                text(a.name, in: NSRect(x: pad + 60, y: y, width: size.width - 2 * pad - 60 - 170, height: 60),
+                     font: NSFont.systemFont(ofSize: 50, weight: .bold), color: ink, align: .left, wrap: false)
+                if !a.damage.isEmpty {
+                    text(a.damage, in: NSRect(x: size.width - pad - 180, y: y - 4, width: 180, height: 70),
+                         font: NSFont.systemFont(ofSize: 66, weight: .heavy), color: frameC, align: .right, wrap: false)
+                }
+                if !a.text.isEmpty {
+                    let lines = Int(ceil((a.text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 34)]).width / (size.width - 2 * pad - 60)))
+                    text(a.text, in: NSRect(x: pad + 60, y: y + 60, width: size.width - 2 * pad - 60, height: 120),
+                         font: NSFont.systemFont(ofSize: 34, weight: .regular), color: ink.withAlphaComponent(0.65), align: .left)
+                    y += CGFloat(min(lines, 2)) * 42
+                }
+                y += 96
+            }
+
+            // footer: flavor + rarity
+            if !m.flavor.isEmpty {
+                let it = NSFontManager.shared.convert(NSFont.systemFont(ofSize: 32), toHaveTrait: .italicFontMask)
+                text(m.flavor, in: NSRect(x: pad, y: size.height - 150, width: size.width - 2 * pad - 260, height: 100),
+                     font: it, color: ink.withAlphaComponent(0.6), align: .left)
+            }
+            if m.rarity > 0 {
+                let stars = String(repeating: "★", count: min(5, m.rarity))
+                text(stars, in: NSRect(x: size.width - pad - 320, y: size.height - 110, width: 320, height: 60),
+                     font: NSFont.systemFont(ofSize: 46, weight: .bold), color: frameC, align: .right, wrap: false)
+            }
+        }
+    }
+
     // MARK: photo frames
 
     /// A white instant-film frame with a wide bottom margin and an optional caption.

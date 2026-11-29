@@ -70,13 +70,14 @@ struct Sidebar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Picker("Make", selection: $model.maker) {
-                Text("Photo").tag(PrinterModel.Maker.photo)
-                Text("Frame").tag(PrinterModel.Maker.frame)
-                Text("Label").tag(PrinterModel.Maker.label)
-                Text("QR").tag(PrinterModel.Maker.qr)
-                Text("Card").tag(PrinterModel.Maker.card)
+                Label("Photo", systemImage: "photo").tag(PrinterModel.Maker.photo)
+                Label("Photo frame", systemImage: "camera.filters").tag(PrinterModel.Maker.frame)
+                Label("Label", systemImage: "tag").tag(PrinterModel.Maker.label)
+                Label("QR sticker", systemImage: "qrcode").tag(PrinterModel.Maker.qr)
+                Label("Business card", systemImage: "person.text.rectangle").tag(PrinterModel.Maker.card)
+                Label("Custom trading card", systemImage: "rectangle.stack.badge.plus").tag(PrinterModel.Maker.monster)
             }
-            .pickerStyle(.segmented)
+            .pickerStyle(.menu)
             .labelsHidden()
 
             GroupBox { MakeControls().padding(4) }
@@ -153,6 +154,8 @@ struct MakeControls: View {
                 }
                 Toggle("Dark card", isOn: Binding(get: { model.cardDark }, set: { model.setCardDark($0) }))
                 if model.fetching { ProgressView().controlSize(.small) }
+            case .monster:
+                monsterForm
             }
 
             Divider()
@@ -171,6 +174,47 @@ struct MakeControls: View {
             ForEach(PhotoFit.allCases) { Text($0.label).tag($0) }
         }
         .pickerStyle(.segmented).labelsHidden()
+    }
+
+    private var monsterColor: Binding<Color> {
+        Binding(get: { Color(red: model.monster.color.r, green: model.monster.color.g, blue: model.monster.color.b) },
+                set: { newValue in
+                    let c = NSColor(newValue).usingColorSpace(.sRGB) ?? .systemRed
+                    model.monster.color = (Double(c.redComponent), Double(c.greenComponent), Double(c.blueComponent))
+                })
+    }
+
+    @ViewBuilder private var monsterForm: some View {
+        TextField("Name", text: $model.monster.name)
+        HStack {
+            TextField("Element", text: $model.monster.element)
+            Stepper("HP \(model.monster.hp)", value: $model.monster.hp, in: 10...990, step: 10).fixedSize()
+        }
+        HStack {
+            ColorPicker("Colour", selection: monsterColor, supportsOpacity: false).labelsHidden()
+            Picker("Pattern", selection: $model.monster.pattern) {
+                ForEach(Designs.Monster.Pattern.allCases) { Text($0.label).tag($0) }
+            }.labelsHidden()
+            Button("Art…") { model.chooseMonsterArt() }
+        }
+        Divider()
+        Text("Abilities").font(.caption).foregroundStyle(.secondary)
+        ForEach($model.monster.abilities) { $a in
+            VStack(spacing: 4) {
+                HStack {
+                    TextField("Ability", text: $a.name)
+                    TextField("Dmg", text: $a.damage).frame(width: 52)
+                    Button { model.removeAbility(a.id) } label: { Image(systemName: "minus.circle") }.buttonStyle(.borderless)
+                }
+                TextField("Effect (optional)", text: $a.text).font(.caption)
+            }
+        }
+        if model.monster.abilities.count < 3 {
+            Button { model.addAbility() } label: { Label("Add ability", systemImage: "plus") }.buttonStyle(.borderless)
+        }
+        Divider()
+        TextField("Flavour text", text: $model.monster.flavor)
+        Stepper("Rarity: \(String(repeating: "★", count: model.monster.rarity))", value: $model.monster.rarity, in: 0...5)
     }
 }
 

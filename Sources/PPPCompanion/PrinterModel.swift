@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 @MainActor
 final class PrinterModel: ObservableObject {
     // what to print
-    enum Maker: String, CaseIterable, Identifiable { case photo, frame, label, qr, card; var id: String { rawValue } }
+    enum Maker: String, CaseIterable, Identifiable { case photo, frame, label, qr, card, monster; var id: String { rawValue } }
     enum FrameStyle: String, CaseIterable, Identifiable { case none, instantFilm, film; var id: String { rawValue } }
 
     @Published var maker = Maker.photo { didSet { regenerate() } }
@@ -31,6 +31,7 @@ final class PrinterModel: ObservableObject {
     @Published var cardDark = false { didSet { if maker == .card { regenerate() } } }
     @Published private(set) var card: Designs.Card?
     @Published private(set) var fetching = false
+    @Published var monster = Designs.Monster() { didSet { if maker == .monster { regenerate() } } }
 
     // the printer
     @Published var address: String { didSet { UserDefaults.standard.set(address, forKey: "address") } }
@@ -111,6 +112,8 @@ final class PrinterModel: ObservableObject {
             made = qrText.isEmpty ? nil : Designs.qrSticker(qrText, caption: qrCaption)
         case .card:
             made = card.map { Designs.businessCard($0) }
+        case .monster:
+            made = Designs.collectibleCard(monster)
         }
         if let made {
             photo = made
@@ -147,6 +150,20 @@ final class PrinterModel: ObservableObject {
         cardDark = on
         if var c = card { c.dark = on; card = c; if maker == .card { regenerate() } }
     }
+
+    /// Choose the artwork for the trading card.
+    func chooseMonsterArt() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = Self.imageTypes
+        panel.message = "Choose artwork for the card"
+        if panel.runModal() == .OK, let url = panel.url, let img = Layout.load(url) {
+            monster.image = img // didSet triggers regenerate when in monster mode
+            if maker == .monster { regenerate() }
+        }
+    }
+
+    func addAbility() { if monster.abilities.count < 3 { monster.abilities.append(.init()) } }
+    func removeAbility(_ id: UUID) { monster.abilities.removeAll { $0.id == id } }
 
     /// Capture a screen region (native crosshair) and use it as the photo; optionally print it.
     func captureScreenshot(thenPrint: Bool = false) {

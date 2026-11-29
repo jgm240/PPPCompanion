@@ -25,6 +25,7 @@ Pick what to print with the **Make** selector:
 - **Label** — type text for an adhesive label, optionally boxed.
 - **QR** — turn a link or text into a QR sticker with an optional caption.
 - **Business card** — type a **GitHub username** and PPPCompanion builds a card from the public profile: name, bio, location, avatar, a QR to the profile, and a **Programmer of** list of top repos. Light or dark.
+- **Custom trading card** — design an original monster card: name, max **HP**, element, a colour and a background **pattern** (solid, gradient, dots, stripes, or **holo**), your own **art**, and up to three **abilities** with damage values, plus flavour text and a rarity. Not based on any existing game.
 
 A **menu-bar widget** shows the printer's battery/state and offers **Screenshot → Print** and **Check Printer** without opening the window.
 

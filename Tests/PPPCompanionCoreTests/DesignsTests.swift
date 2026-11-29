@@ -38,6 +38,13 @@ final class DesignsTests: XCTestCase {
         save(Designs.businessCard(info), "card-avatar")
         let pola = Designs.instantFilm(photo, caption: "summer '26")
         let film = Designs.film(photo)
+        let monster = Designs.Monster(name: "Ember Fox", hp: 90, element: "Fire", image: photo, color: (0.90, 0.35, 0.22), pattern: .holo,
+                                      abilities: [.init(name: "Ember Claw", damage: "30", text: "Flip a coin. If heads, the Defender is Burned."),
+                                                  .init(name: "Inferno", damage: "80", text: "Discard a card.")],
+                                      flavor: "Curls up in warm ashes.", rarity: 3)
+        save(Designs.collectibleCard(monster), "monster")
+        var plain = monster; plain.pattern = .stripes; plain.image = nil
+        save(Designs.collectibleCard(plain), "monster-stripes")
         for (cg, want) in [(qr, (1000, 1180)), (label, (1500, 950)), (card, (1650, 1080))] {
             XCTAssertEqual([cg.width, cg.height], [want.0, want.1])
         }
